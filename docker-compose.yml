@@ -27,8 +27,6 @@ services:
       context: ./backend
       target: dev
     env_file: .env
-    environment:
-      RUN_MIGRATIONS: "true"
     ports:
       - "8000:8000"
     volumes:

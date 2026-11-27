@@ -165,7 +165,7 @@ docker compose exec backend python manage.py import_fdc /data/fdc/FoodData_Centr
 |---|---|
 | `docker: command not found` / "cannot connect to the Docker daemon" | Open Docker Desktop and wait for "Engine running". |
 | A port is already in use (5173, 8000, 3307) | Another program uses it. Stop it, or change `DB_HOST_PORT` in `.env` for 3307. |
-| `exec /entrypoint.sh: no such file or directory` | The script got Windows line endings. Run `git add --renormalize .` or re-clone; `.gitattributes` prevents this for new clones. |
+| Errors mentioning `` or `^M` in a script | A file got Windows line endings. Run `git add --renormalize .` or re-clone; `.gitattributes` prevents this for new clones. |
 | Backend says "Can't connect to server on 'db'" | The database is still starting. Wait a few seconds; `docker compose ps` shows `healthy` when ready. |
 | Frontend shows errors about missing packages after a pull | `docker compose up --build --renew-anon-volumes` |
 | Everything is weird | `docker compose down -v`, then `docker compose up --build` (this deletes your local database). |

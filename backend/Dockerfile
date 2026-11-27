@@ -33,16 +33,15 @@ WORKDIR /app
 COPY requirements.txt requirements-mysql.txt requirements-dev.txt ./
 RUN pip install -r requirements.txt -r requirements-mysql.txt
 
-COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-ENTRYPOINT ["/entrypoint.sh"]
-
 # ---------- Development ----------
 FROM base AS dev
 RUN pip install -r requirements-dev.txt
 # The source code is mounted from your computer at /app (see docker-compose.yml).
 EXPOSE 8000
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+# Starting the server applies database migrations first, so a fresh clone or a teammate's new
+# migration is applied automatically. One-off commands (docker compose run backend pytest, ruff,
+# makemigrations, ...) replace this command, so they never need the database unless they use it.
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000"]
 
 # ---------- Production ----------
 FROM base AS prod
@@ -51,4 +50,4 @@ RUN DJANGO_SECRET_KEY=build-only DJANGO_DEBUG=false python manage.py collectstat
 RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser
 EXPOSE 8000
-CMD ["gunicorn", "config.wsgi:application", "--config", "gunicorn.conf.py"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn config.wsgi:application --config gunicorn.conf.py"]
