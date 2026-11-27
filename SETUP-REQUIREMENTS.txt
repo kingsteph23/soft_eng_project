@@ -1,0 +1,38 @@
+=====================================================================================
+ MEAL PREP WEB APPLICATION - REQUIREMENTS
+=====================================================================================
+
+Install everything below, then follow the "Setup" section of README.md.
+Nothing else needs to be installed: everything the app uses runs inside Docker.
+
+
+-------------------------------------------------------------------------------------
+ COMPUTER
+-------------------------------------------------------------------------------------
+- Windows 10 (22H2) or 11, macOS 13 or newer, or Linux
+- At least 8 GB of memory and 15 GB of free disk space
+- Free ports: 5173, 8000, 3307
+
+
+-------------------------------------------------------------------------------------
+ INSTALL
+-------------------------------------------------------------------------------------
+
+1. Git
+   Download: https://git-scm.com/downloads   (Windows: accept the default options)
+   Check:    git --version
+
+2. WSL 2   (Windows only; skip on Mac and Linux)
+   Open PowerShell as Administrator, run the command below, then restart the computer:
+             wsl --install --no-distribution
+   Check:    wsl --status
+
+3. Docker Desktop   (Linux may use Docker Engine with the Compose plugin instead)
+   Download: https://www.docker.com/products/docker-desktop/
+   Free for students and personal use; no Docker account is needed.
+   Open it once and wait until it shows "Engine running".
+   If it says virtualization is turned off, enable it in your computer's BIOS/UEFI settings.
+   Check:    docker compose version
+             docker run --rm hello-world      (should print "Hello from Docker!")
+
+=====================================================================================

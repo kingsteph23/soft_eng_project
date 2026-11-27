@@ -1,0 +1,66 @@
+{
+  // Run any of these from VS Code: Terminal menu > Run Task... (or Ctrl+Shift+P > "Tasks: Run Task").
+  // Docker Desktop must be running.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Create .env (first time only)",
+      "type": "shell",
+      "windows": {
+        "command": "if (Test-Path .env) { 'The .env file already exists: nothing to do.' } else { Copy-Item .env.example .env; 'Created .env from .env.example.' }"
+      },
+      "command": "if [ -f .env ]; then echo 'The .env file already exists: nothing to do.'; else cp .env.example .env && echo 'Created .env from .env.example.'; fi",
+      "problemMatcher": []
+    },
+    {
+      "label": "2. Start the app",
+      "detail": "Builds and starts everything. App: http://localhost:5173. Stop with the 'Stop the app' task.",
+      "type": "shell",
+      "command": "docker compose up --build",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "reveal": "always" }
+    },
+    {
+      "label": "3. Stop the app",
+      "type": "shell",
+      "command": "docker compose down",
+      "problemMatcher": []
+    },
+    {
+      "label": "Create my admin account",
+      "detail": "Asks for an email and password. Then log in at http://localhost:8000/admin/",
+      "type": "shell",
+      "command": "docker compose exec backend python manage.py createsuperuser",
+      "problemMatcher": [],
+      "presentation": { "focus": true }
+    },
+    {
+      "label": "Backend tests",
+      "type": "shell",
+      "command": "docker compose run --rm backend pytest",
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Frontend checks",
+      "type": "shell",
+      "command": "docker compose run --rm --no-deps frontend sh -c \"npm run lint && npm run typecheck && npm test\"",
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Make migrations (after changing models)",
+      "type": "shell",
+      "command": "docker compose run --rm backend python manage.py makemigrations",
+      "problemMatcher": []
+    },
+    {
+      "label": "DANGER: Reset my local database",
+      "detail": "Stops the app and DELETES all local data (accounts, plans...). Start the app again afterwards.",
+      "type": "shell",
+      "command": "docker compose down -v",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -57,7 +57,8 @@ in the same pull request, and tell whoever uses that endpoint.
 ## Code style
 
 - **Python:** Ruff checks and formats (`ruff check .` and `ruff format .`). Line length 100.
-- **TypeScript/React:** ESLint and Prettier. VS Code formats on save with the recommended extensions.
+- **TypeScript/React:** ESLint and Prettier. Run the formatting commands in README section 4
+  before committing.
 - Controllers stay thin; business logic goes in services.
 - Use the helpers in `common/weeks.py` for anything about days, weeks or timezones.
 - Food queries go through `foods.services.foods_visible_to(user)`.

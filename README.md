@@ -14,63 +14,51 @@ USDA FoodData Central · Docker · AWS EC2 (deployment)
 
 ---
 
-## 1. One-time setup
+## 1. Requirements
 
-You need: Windows 10/11 or a Mac, at least 8 GB of memory (16 GB is better), about 15 GB free disk.
+Install everything listed in **[SETUP-REQUIREMENTS.txt](SETUP-REQUIREMENTS.txt)** (Git and
+Docker Desktop, plus WSL 2 on Windows). Nothing else is needed.
 
-1. **GitHub:** accept the collaborator invite for this repository (it arrives by email).
-2. **Git:** install from <https://git-scm.com> (accept the defaults), then set your name and email:
+## 2. Setup
+
+Make sure **Docker Desktop is running** ("Engine running"), then open a terminal (PowerShell on
+Windows, Terminal on Mac/Linux) and run:
+
+1. Download the project and go into its folder:
    ```powershell
-   git config --global user.name "Your Name"
+   git clone https://github.com/kingsteph23/soft_eng_project.git
    ```
    ```powershell
-   git config --global user.email "you@example.com"
+   cd soft_eng_project
    ```
-3. **WSL 2 (Windows only).** Docker needs it. In PowerShell **run as Administrator**, then restart:
+2. Create your local settings file (no edits needed). On Mac/Linux: `cp .env.example .env`
    ```powershell
-   wsl --install --no-distribution
+   Copy-Item .env.example .env
    ```
-4. **Docker Desktop** from <https://www.docker.com/products/docker-desktop/> (free for students
-   and personal use; no Docker account needed, skip the sign-in). Open it once and wait for
-   "Engine running". If it reports that virtualization is off, enable it in your BIOS. Check:
+3. Start the app. The first start downloads and builds everything (about 5 to 10 minutes);
+   later starts take seconds. Leave this terminal open: it shows the app's logs.
    ```powershell
-   docker compose version
+   docker compose up --build
    ```
-5. **VS Code** from <https://code.visualstudio.com>. When you open this repository it offers the
-   recommended extensions; click **Install All**.
-6. **Optional, for editor autocomplete only:** Python 3.12 and Node.js 24 LTS. The app itself
-   runs inside Docker and does not need them (see section 5).
+4. When the log shows `Starting development server at http://0.0.0.0:8000/` and
+   `Local: http://localhost:5173/`, open **<http://localhost:5173>** in your browser.
+   (On the very first start the page may reload once by itself while it finishes preparing.)
 
-## 2. Run the app (first time)
+   | Open | Address |
+   |---|---|
+   | The app | <http://localhost:5173> |
+   | API documentation | <http://localhost:8000/api/docs/> |
+   | Admin panel | <http://localhost:8000/admin/> |
 
-```powershell
-git clone https://github.com/kingsteph23/soft_eng_project.git
-```
-```powershell
-cd soft_eng_project
-```
-```powershell
-code .
-```
+5. To stop the app, press `Ctrl+C` in that terminal, then run:
+   ```powershell
+   docker compose down
+   ```
 
-Create your local settings file. For local development, no edits are needed:
-```powershell
-Copy-Item .env.example .env
-```
+Next time, only steps 3 to 5 are needed (from inside the `soft_eng_project` folder).
 
-Start everything. The first run takes 5 to 10 minutes; later runs take seconds. Database
-migrations are applied automatically.
-```powershell
-docker compose up --build
-```
-
-| Open | Address |
-|---|---|
-| The app | <http://localhost:5173> |
-| API documentation (every endpoint, try it live) | <http://localhost:8000/api/docs/> |
-| Admin panel | <http://localhost:8000/admin/> |
-
-Create your own administrator account (in a second terminal, while the app runs):
+To use the admin panel, create your own administrator account while the app is running
+(in a second terminal; it asks for an email and a password):
 ```powershell
 docker compose exec backend python manage.py createsuperuser
 ```
@@ -116,34 +104,8 @@ docker compose up --build --renew-anon-volumes
 Docker Desktop keeps running in the background after you stop the app; quit it from its tray
 icon to free memory.
 
-The local database is reachable from tools such as MySQL Workbench at `localhost:3307`
-(user and password from your `.env`).
 
-## 5. Optional: a Python venv for VS Code autocomplete
-
-You never need to activate a venv to run anything; Docker replaces that. A venv only gives
-VS Code autocomplete and error highlighting for the Python code. It installs without compiling
-anything (the MySQL driver is left out on purpose).
-
-```powershell
-py -3.12 -m venv backend\.venv
-```
-```powershell
-backend\.venv\Scripts\Activate.ps1
-```
-```powershell
-pip install -r backend\requirements-dev.txt
-```
-
-If PowerShell refuses to run the activate script, run this once, then try again:
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-Then in VS Code: `Ctrl+Shift+P` → **Python: Select Interpreter** → `backend\.venv`.
-For frontend autocomplete, run `npm install` inside `frontend` (needs Node.js 24).
-
-## 6. USDA food data
+## 5. USDA food data
 
 The food database is USDA FoodData Central (public domain), imported into MySQL so the app never
 calls USDA's servers during a request. Download the **CSV** versions of **SR Legacy** (~6.7 MB) and
@@ -161,7 +123,7 @@ docker compose exec backend python manage.py import_fdc /data/fdc/<fndds file na
 What is kept from each food, and why, is in ARCHITECTURE.md ("What is taken from USDA").
 Running it again is safe: foods and portions are updated in place, not duplicated.
 
-## 7. Troubleshooting
+## 6. Troubleshooting
 
 | Problem | Fix |
 |---|---|
