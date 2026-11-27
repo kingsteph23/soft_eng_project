@@ -5,20 +5,34 @@
  */
 
 export type PlanningMode = 'manual' | 'automatic';
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other';
 
 export interface User {
   id: number;
   email: string;
-  first_name: string;
+  /** Optional name shown in the app. Not unique; empty when not set. */
+  display_name: string;
+  /** YYYY-MM-DD, set at registration (18+ only). Empty only for admin accounts. */
+  date_of_birth: string | null;
   timezone: string;
+  /** Display preference only: the backend always stores kg and cm. */
+  unit_system: 'imperial' | 'metric';
   planning_mode: PlanningMode;
   date_joined: string;
   is_staff: boolean;
   has_completed_survey: boolean;
 }
 
+/** From GET /api/allergens/ and GET /api/dietary-restrictions/ */
+export interface ReferenceItem {
+  id: number;
+  code: string;
+  name: string;
+}
+
 export interface MealSlot {
   name: string;
+  meal_type?: MealType;
   calories_min: number;
   calories_max: number;
   protein_g_min?: number;
@@ -37,18 +51,30 @@ export interface SurveyResponse {
   daily_vitamins_importance: number;
   new_foods_importance: number;
   taste_importance: number;
-  age: number;
   sex: 'female' | 'male' | 'unspecified';
   height_cm: string;
   weight_kg: string;
   activity_level: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
-  allergies: string[];
-  dietary_restrictions: string[];
-  avoided_ingredients: string[];
-  favorite_foods: string[];
-  available_foods: string[];
+  /** Health rule: no weight-loss goals; pregnancy/lactation vitamin targets. */
+  pregnant_or_breastfeeding: boolean;
+  /** Allergen ids (ReferenceItem.id) */
+  allergies: number[];
+  /** Dietary restriction ids (ReferenceItem.id) */
+  dietary_restrictions: number[];
+  /** Food ids */
+  avoided_ingredients: number[];
+  favorite_foods: number[];
+  available_foods: number[];
   meal_structure: MealSlot[];
   planning_mode: PlanningMode;
+}
+
+/** A household measure, e.g. "1 cup, chopped" = 160 g. */
+export interface FoodPortion {
+  id?: number;
+  description: string;
+  gram_weight: string;
+  position: number;
 }
 
 /** Nutrition values are per 100 g. */
@@ -57,6 +83,7 @@ export interface Food {
   source: 'usda' | 'custom';
   fdc_id: number | null;
   name: string;
+  brand: string;
   category: string;
   calories_kcal: string | null;
   protein_g: string | null;
@@ -65,21 +92,50 @@ export interface Food {
   fiber_g: string | null;
   sugar_g: string | null;
   sodium_mg: string | null;
-  default_serving_g: string;
+  is_archived: boolean;
 }
 
-export interface MealPresetItem {
+/** GET /api/foods/{id}/: a food with its portions, ingredients and every nutrient. */
+export interface FoodDetail extends Food {
+  portions: FoodPortion[];
+  /** USDA mixed dishes only, e.g. the bread in a sandwich. */
+  ingredients: {
+    ingredient_id: number | null;
+    usda_code: string;
+    description: string;
+    gram_weight: string;
+    position: number;
+  }[];
+  nutrients: { name: string; unit_name: string; amount: string }[];
+}
+
+/** POST /api/foods/ (UC8 custom ingredient). Values per 100 g. */
+export type CustomFoodInput = Partial<Omit<Food, 'id' | 'source' | 'fdc_id' | 'is_archived'>> & {
+  name: string;
+  calories_kcal: string;
+  portions?: FoodPortion[];
+};
+
+export interface RecipeIngredient {
   id?: number;
   food?: Food;
   food_id: number;
+  /** For the whole recipe (all servings). */
   quantity_g: string;
+  portion_id?: number | null;
   position: number;
 }
 
-export interface MealPreset {
+/** UC8 custom meal / Recipe Database. is_shared = written by an administrator. */
+export interface Recipe {
   id?: number;
   name: string;
-  items: MealPresetItem[];
+  instructions: string;
+  servings: number;
+  prep_time_minutes: number | null;
+  ingredients: RecipeIngredient[];
+  is_shared?: boolean;
+  is_archived?: boolean;
   created_at?: string;
 }
 
@@ -87,7 +143,11 @@ export interface MealItem {
   id?: number;
   food?: Food;
   food_id: number;
+  /** Always grams, even when a portion was picked. */
   quantity_g: string;
+  portion_id?: number | null;
+  /** Set when the item was copied from a recipe. */
+  from_recipe_id?: number | null;
   position: number;
   checked?: boolean;
   checked_at?: string | null;
@@ -98,6 +158,7 @@ export interface Meal {
   /** 0 = Monday ... 6 = Sunday */
   day_of_week: number;
   position: number;
+  meal_type: MealType;
   name: string;
   items: MealItem[];
 }
@@ -141,6 +202,10 @@ export interface Goal {
   target_value: string | null;
   unit: string;
   importance: number;
+  /** Weight-change goals only. */
+  direction?: 'lose' | 'maintain' | 'gain' | '';
+  /** kg per week, positive. Weight loss is capped at 0.9 kg (2 lb) per week. */
+  weekly_rate_kg?: string | null;
   created_at?: string;
 }
 
@@ -148,7 +213,8 @@ export interface GoalProgress {
   goal: Goal;
   value: string;
   percent_complete: string | null;
-  computed_at: string;
+  /** The user's local date (YYYY-MM-DD). One progress value per goal per day. */
+  date: string;
 }
 
 export interface WeightEntry {

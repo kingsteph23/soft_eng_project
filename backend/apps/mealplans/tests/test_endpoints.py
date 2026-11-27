@@ -11,7 +11,7 @@ STUBBED_ENDPOINTS = [
     ("get", "/api/meal-plans/week/"),
     ("put", "/api/meal-plans/1/"),
     ("post", "/api/meal-plans/1/apply-preset/"),
-    ("post", "/api/meals/1/insert-preset/"),
+    ("post", "/api/meals/1/insert-recipe/"),
     ("get", "/api/weekly-presets/"),
     ("post", "/api/weekly-presets/"),
     ("post", "/api/meal-items/1/check/"),

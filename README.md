@@ -145,19 +145,21 @@ For frontend autocomplete, run `npm install` inside `frontend` (needs Node.js 24
 
 ## 6. USDA food data
 
-The food database is USDA FoodData Central (public domain), imported into MySQL so the app
-never calls USDA's servers during a request. Download the **CSV** versions of
-**Foundation Foods** (~3.6 MB) and **SR Legacy** (~6 MB) from
-<https://fdc.nal.usda.gov/download-datasets>, put the .zip files in `data/fdc/`, then:
+The food database is USDA FoodData Central (public domain), imported into MySQL so the app never
+calls USDA's servers during a request. Download the **CSV** versions of **SR Legacy** (~6.7 MB) and
+**FNDDS / Survey Foods** (~200 MB) from <https://fdc.nal.usda.gov/download-datasets>, put the .zip
+files in `data/fdc/`, then import SR Legacy **first** (FNDDS ingredient lists point to its foods),
+using the file names you downloaded:
 
 ```powershell
 docker compose exec backend python manage.py import_fdc /data/fdc/FoodData_Central_sr_legacy_food_csv_2018-04.zip
 ```
 ```powershell
-docker compose exec backend python manage.py import_fdc /data/fdc/FoodData_Central_foundation_food_csv_2025-12-18.zip
+docker compose exec backend python manage.py import_fdc /data/fdc/<fndds file name>.zip
 ```
 
-(Use the file names you actually downloaded.) Running it again is safe: foods are updated, not duplicated.
+What is kept from each food, and why, is in ARCHITECTURE.md ("What is taken from USDA").
+Running it again is safe: foods and portions are updated in place, not duplicated.
 
 ## 7. Troubleshooting
 
@@ -165,7 +167,8 @@ docker compose exec backend python manage.py import_fdc /data/fdc/FoodData_Centr
 |---|---|
 | `docker: command not found` / "cannot connect to the Docker daemon" | Open Docker Desktop and wait for "Engine running". |
 | A port is already in use (5173, 8000, 3307) | Another program uses it. Stop it, or change `DB_HOST_PORT` in `.env` for 3307. |
-| Errors mentioning `` or `^M` in a script | A file got Windows line endings. Run `git add --renormalize .` or re-clone; `.gitattributes` prevents this for new clones. |
+| Errors mentioning `
+` or `^M` in a script | A file got Windows line endings. Run `git add --renormalize .` or re-clone; `.gitattributes` prevents this for new clones. |
 | Backend says "Can't connect to server on 'db'" | The database is still starting. Wait a few seconds; `docker compose ps` shows `healthy` when ready. |
 | Frontend shows errors about missing packages after a pull | `docker compose up --build --renew-anon-volumes` |
 | Everything is weird | `docker compose down -v`, then `docker compose up --build` (this deletes your local database). |

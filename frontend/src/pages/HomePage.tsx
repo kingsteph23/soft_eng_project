@@ -8,7 +8,7 @@ export function HomePage() {
 
   return (
     <section>
-      <h1>Welcome{user?.first_name ? `, ${user.first_name}` : ''}</h1>
+      <h1>Welcome{user?.display_name ? `, ${user.display_name}` : ''}</h1>
       {!user?.has_completed_survey && (
         <p className="status">
           You have not taken the dietary survey yet. <Link to="/survey">Take it now</Link>

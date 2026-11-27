@@ -14,7 +14,7 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (email: string, password: string) => Promise<User>;
+  register: (email: string, password: string, dateOfBirth: string) => Promise<User>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -55,8 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(signedIn);
         return signedIn;
       },
-      register: async (email, password) => {
-        const created = await authApi.register(email, password, browserTimezone());
+      register: async (email, password, dateOfBirth) => {
+        const created = await authApi.register(email, password, dateOfBirth, browserTimezone());
         setUser(created);
         return created;
       },

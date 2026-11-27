@@ -1,7 +1,7 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.foods.models import Food
+from apps.foods.models import Food, FoodPortion
 from apps.foods.serializers import FoodSerializer
 
 from . import services
@@ -26,10 +26,25 @@ class MealItemSerializer(serializers.ModelSerializer):
     food_id = serializers.PrimaryKeyRelatedField(
         source="food", queryset=Food.objects.all(), write_only=True
     )
+    portion_id = serializers.PrimaryKeyRelatedField(
+        source="portion", queryset=FoodPortion.objects.all(), allow_null=True, required=False
+    )
+    from_recipe_id = serializers.IntegerField(read_only=True, allow_null=True)
+    checked = serializers.BooleanField(read_only=True, help_text="True when checked_at is set.")
 
     class Meta:
         model = MealItem
-        fields = ["id", "food", "food_id", "quantity_g", "position", "checked", "checked_at"]
+        fields = [
+            "id",
+            "food",
+            "food_id",
+            "quantity_g",
+            "portion_id",
+            "from_recipe_id",
+            "position",
+            "checked",
+            "checked_at",
+        ]
         read_only_fields = ["id", "checked", "checked_at"]
 
 
@@ -38,7 +53,7 @@ class MealSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Meal
-        fields = ["id", "day_of_week", "position", "name", "items"]
+        fields = ["id", "day_of_week", "position", "meal_type", "name", "items"]
         read_only_fields = ["id"]
 
 
@@ -62,8 +77,11 @@ class ApplyWeeklyPresetSerializer(serializers.Serializer):
     weekly_preset_id = serializers.IntegerField()
 
 
-class InsertMealPresetSerializer(serializers.Serializer):
-    meal_preset_id = serializers.IntegerField()
+class InsertRecipeSerializer(serializers.Serializer):
+    recipe_id = serializers.IntegerField()
+    servings = serializers.DecimalField(
+        max_digits=5, decimal_places=2, default=1, help_text="How many servings to insert."
+    )
 
 
 class SaveWeeklyPresetSerializer(serializers.Serializer):

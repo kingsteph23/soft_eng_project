@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator
 from django.db import models
 
-from apps.foods.models import Food
+from apps.foods.models import Food, FoodPortion, Recipe
 
 
 class MealPlan(models.Model):
@@ -39,14 +39,25 @@ class MealPlan(models.Model):
 
 
 class Meal(models.Model):
-    """One meal slot on one day of a plan, e.g. Tuesday breakfast."""
+    """One meal slot on one day of a plan, e.g. Tuesday breakfast (class diagram: Meal).
+
+    The meal's date is week_start + day_of_week, in the user's own timezone.
+    """
+
+    class MealType(models.TextChoices):
+        BREAKFAST = "breakfast", "Breakfast"
+        LUNCH = "lunch", "Lunch"
+        DINNER = "dinner", "Dinner"
+        SNACK = "snack", "Snack"
+        OTHER = "other", "Other"
 
     plan = models.ForeignKey(MealPlan, on_delete=models.CASCADE, related_name="meals")
     day_of_week = models.PositiveSmallIntegerField(
         validators=[MaxValueValidator(6)], help_text="0 = Monday ... 6 = Sunday."
     )
     position = models.PositiveSmallIntegerField(default=0, help_text="Order within the day.")
-    name = models.CharField(max_length=50, help_text='e.g. "Breakfast"')
+    meal_type = models.CharField(max_length=10, choices=MealType.choices, default=MealType.OTHER)
+    name = models.CharField(max_length=50, help_text='Free text shown to the user, e.g. "Snack 2"')
 
     class Meta:
         ordering = ["day_of_week", "position", "id"]
@@ -56,18 +67,43 @@ class Meal(models.Model):
 
 
 class MealItem(models.Model):
-    """One food in a meal. `checked` = the user ate it (UC9); only checked items count toward
-    progress, and a day is complete when at least one of its items is checked."""
+    """One food in a meal. `checked_at` set = the user ate it (UC9), empty = not eaten. Only
+    eaten items count toward progress, and a day is complete when at least one item is eaten."""
 
     meal = models.ForeignKey(Meal, on_delete=models.CASCADE, related_name="items")
-    food = models.ForeignKey(Food, on_delete=models.PROTECT, related_name="+")
-    quantity_g = models.DecimalField(max_digits=7, decimal_places=1)
+    # RESTRICT: a food used in a plan cannot be deleted on its own (archive it instead), but
+    # deleting a whole account removes the user's custom foods and their meal items together.
+    food = models.ForeignKey(Food, on_delete=models.RESTRICT, related_name="+")
+    quantity_g = models.DecimalField(
+        max_digits=7, decimal_places=1, help_text="Always in grams, even if a portion was picked."
+    )
+    portion = models.ForeignKey(
+        FoodPortion,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text='The household measure the user picked (e.g. "1 cup"), if any.',
+    )
+    from_recipe = models.ForeignKey(
+        Recipe,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Set when this item was copied from a recipe (UC7), to group it on screen.",
+    )
     position = models.PositiveSmallIntegerField(default=0)
-    checked = models.BooleanField(default=False)
-    checked_at = models.DateTimeField(null=True, blank=True)
+    checked_at = models.DateTimeField(
+        null=True, blank=True, db_index=True, help_text="When the user checked it off (UC9)."
+    )
 
     class Meta:
         ordering = ["position", "id"]
 
     def __str__(self) -> str:
         return f"{self.quantity_g} g {self.food}"
+
+    @property
+    def checked(self) -> bool:
+        return self.checked_at is not None

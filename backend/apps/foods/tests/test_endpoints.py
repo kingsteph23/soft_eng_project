@@ -11,11 +11,13 @@ STUBBED_ENDPOINTS = [
     ("get", "/api/foods/"),
     ("post", "/api/foods/"),
     ("get", "/api/foods/1/"),
-    ("get", "/api/meal-presets/"),
-    ("post", "/api/meal-presets/"),
-    ("get", "/api/meal-presets/1/"),
-    ("put", "/api/meal-presets/1/"),
-    ("delete", "/api/meal-presets/1/"),
+    ("put", "/api/foods/1/"),
+    ("delete", "/api/foods/1/"),
+    ("get", "/api/recipes/"),
+    ("post", "/api/recipes/"),
+    ("get", "/api/recipes/1/"),
+    ("put", "/api/recipes/1/"),
+    ("delete", "/api/recipes/1/"),
 ]
 
 

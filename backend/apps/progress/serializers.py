@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import Goal, GoalBenefit, WeightEntry
@@ -6,15 +7,35 @@ from .models import Goal, GoalBenefit, WeightEntry
 class GoalSerializer(serializers.ModelSerializer):
     class Meta:
         model = Goal
-        fields = ["id", "goal_type", "horizon", "target_value", "unit", "importance", "created_at"]
+        fields = [
+            "id",
+            "goal_type",
+            "horizon",
+            "direction",
+            "weekly_rate_kg",
+            "target_value",
+            "unit",
+            "importance",
+            "created_at",
+        ]
         read_only_fields = ["id", "created_at"]
+
+    def validate(self, attrs):
+        # Same health rules as Goal.clean() (weight-loss rate cap, weight-only fields).
+        try:
+            Goal(**attrs).clean()
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                error.message_dict if hasattr(error, "error_dict") else error.messages
+            ) from error
+        return attrs
 
 
 class GoalProgressSerializer(serializers.Serializer):
     goal = GoalSerializer()
     value = serializers.DecimalField(max_digits=9, decimal_places=2)
     percent_complete = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
-    computed_at = serializers.DateTimeField()
+    date = serializers.DateField(help_text="The user's local date.")
 
 
 class GoalBenefitSerializer(serializers.ModelSerializer):

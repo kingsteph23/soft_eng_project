@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router';
 
 import { useAuth } from '../auth/AuthContext';
+import { NOT_MEDICAL_ADVICE } from '../utils/health';
 
 /** Navigation shared by every signed-in page (the "Home" hub of the state diagram). */
 const NAV_ITEMS = [
@@ -42,6 +43,7 @@ export function Layout() {
       <main className="page">
         <Outlet />
       </main>
+      <footer className="page muted small">{NOT_MEDICAL_ADVICE}</footer>
     </div>
   );
 }

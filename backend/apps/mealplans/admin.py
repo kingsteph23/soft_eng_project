@@ -21,11 +21,11 @@ class MealPlanAdmin(admin.ModelAdmin):
 class MealItemInline(admin.TabularInline):
     model = MealItem
     extra = 0
-    raw_id_fields = ["food"]
+    raw_id_fields = ["food", "portion", "from_recipe"]
 
 
 @admin.register(Meal)
 class MealAdmin(admin.ModelAdmin):
-    list_display = ["plan", "day_of_week", "position", "name"]
+    list_display = ["plan", "day_of_week", "position", "meal_type", "name"]
     raw_id_fields = ["plan"]
     inlines = [MealItemInline]

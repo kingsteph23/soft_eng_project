@@ -1,6 +1,7 @@
 """Business logic for meal plans. Controllers (views.py) and the weekly scheduler call these."""
 
 from datetime import date
+from decimal import Decimal
 
 from apps.accounts.models import User
 
@@ -55,9 +56,11 @@ def apply_weekly_preset(user: User, plan: MealPlan, preset: MealPlan) -> MealPla
     raise NotImplementedError("UC7 Edit Meal Plan (insert weekly preset)")
 
 
-def insert_meal_preset(user: User, meal_id: int, meal_preset_id: int) -> MealPlan:
-    """UC7: copy a saved custom meal's foods into one meal slot."""
-    raise NotImplementedError("UC7 Edit Meal Plan (insert custom meal)")
+def insert_recipe(user: User, meal_id: int, recipe_id: int, servings: Decimal) -> MealPlan:
+    """UC7: COPY a recipe's ingredients into one meal slot, scaled to `servings`
+    (quantity_g x servings / recipe.servings), with from_recipe set on each new item.
+    Only recipes from foods.services.recipes_visible_to(user)."""
+    raise NotImplementedError("UC7 Edit Meal Plan (insert recipe)")
 
 
 def save_weekly_preset(user: User, plan: MealPlan, name: str) -> MealPlan:
@@ -66,7 +69,7 @@ def save_weekly_preset(user: User, plan: MealPlan, name: str) -> MealPlan:
 
 
 def set_item_checked(user: User, item: MealItem, checked: bool) -> MealItem:
-    """UC9 Log Eaten Food: save the check state (and checked_at), then call
+    """UC9 Log Eaten Food: set item.checked_at to now (checked) or None (unchecked), then call
     progress.services.recalculate(user) (UC13)."""
     raise NotImplementedError("UC9 Log Eaten Food")
 

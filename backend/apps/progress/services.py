@@ -16,9 +16,10 @@ from .models import Goal, MaintenanceEstimate, WeightEntry
 def recalculate(user: User) -> None:
     """UC13 Recalculate Progress.
 
-    Uses the nutrition of checked-off foods only (mealplans.MealItem.checked), the user's
-    weight entries, active goals and the latest MaintenanceEstimate. Saves one new
-    ProgressSnapshot per active goal. Keep it fast: it runs inside user requests (NFR 4 s).
+    Uses the nutrition of checked-off foods only (mealplans.MealItem.checked_at is set), the
+    user's weight entries, active goals and the latest MaintenanceEstimate. Saves one
+    GoalProgress row per active goal: update_or_create(goal=..., date=<user's local today>).
+    Keep it fast: it runs inside user requests (NFR 4 s).
     """
     raise NotImplementedError("UC13 Recalculate Progress")
 
@@ -28,8 +29,10 @@ def estimate_maintenance_calories(
 ) -> int:
     """Initial maintenance calorie estimate from the survey (UC4).
 
+    `age` comes from common.health.age_on(user.date_of_birth, today), not from the survey.
     A standard choice is the Mifflin-St Jeor equation times an activity factor. Document the
-    formula and its source in the code when you implement it.
+    formula and its source in the code when you implement it. Any calorie TARGET derived from
+    this must go through common.health.safe_calorie_target (never below the floor).
     """
     raise NotImplementedError("Maintenance calorie estimate")
 

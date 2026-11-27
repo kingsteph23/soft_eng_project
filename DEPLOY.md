@@ -31,7 +31,8 @@ One EC2 server runs everything with `docker-compose.prod.yml`:
    - Key pair: create one, download the `.pem` file, keep it safe (it is the only way in).
    - Network: allow **SSH (22) from My IP** only, and **HTTP (80) from anywhere**.
      Never open 3306 (MySQL) to the internet.
-   - Storage: 20 GB gp3.
+   - Storage: 20 GB gp3, with **Encrypted** turned on (free; protects users' health data on disk
+     and the nightly backups stored there).
    - Advanced details → Credit specification: **Standard**.
 2. **Connect** (from PowerShell, in the folder with the key):
    ```powershell

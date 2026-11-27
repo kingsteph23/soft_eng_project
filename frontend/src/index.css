@@ -141,3 +141,16 @@ label {
   background: #eef5f1;
   border-radius: 6px;
 }
+
+.danger-zone {
+  margin-top: 1.5rem;
+  border-color: #f0c8c5;
+}
+
+button.danger {
+  background: var(--error);
+}
+
+.small {
+  font-size: 0.85rem;
+}

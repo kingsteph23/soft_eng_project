@@ -1,6 +1,21 @@
 from rest_framework import serializers
 
-from .models import Food, MealPreset, MealPresetItem
+from .models import (
+    Allergen,
+    DietaryRestriction,
+    Food,
+    FoodIngredient,
+    FoodPortion,
+    Recipe,
+    RecipeIngredient,
+)
+
+
+class FoodPortionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FoodPortion
+        fields = ["id", "description", "gram_weight", "position"]
+        read_only_fields = ["id"]
 
 
 class FoodSerializer(serializers.ModelSerializer):
@@ -13,6 +28,7 @@ class FoodSerializer(serializers.ModelSerializer):
             "source",
             "fdc_id",
             "name",
+            "brand",
             "category",
             "calories_kcal",
             "protein_g",
@@ -21,9 +37,9 @@ class FoodSerializer(serializers.ModelSerializer):
             "fiber_g",
             "sugar_g",
             "sodium_mg",
-            "default_serving_g",
+            "is_archived",
         ]
-        read_only_fields = ["id", "source", "fdc_id"]
+        read_only_fields = ["id", "source", "fdc_id", "is_archived"]
 
 
 class FoodNutrientDetailSerializer(serializers.Serializer):
@@ -32,39 +48,81 @@ class FoodNutrientDetailSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=4)
 
 
-class FoodDetailSerializer(FoodSerializer):
-    """One food with all of its nutrients (vitamins, minerals, ...)."""
+class FoodIngredientSerializer(serializers.ModelSerializer):
+    ingredient_id = serializers.IntegerField(allow_null=True)
 
+    class Meta:
+        model = FoodIngredient
+        fields = ["ingredient_id", "usda_code", "description", "gram_weight", "position"]
+
+
+class FoodDetailSerializer(FoodSerializer):
+    """One food with its household portions, ingredients (USDA mixed dishes) and all nutrients."""
+
+    portions = FoodPortionSerializer(many=True, read_only=True)
+    ingredients = FoodIngredientSerializer(many=True, read_only=True)
     nutrients = FoodNutrientDetailSerializer(many=True, read_only=True)
 
     class Meta(FoodSerializer.Meta):
-        fields = FoodSerializer.Meta.fields + ["nutrients"]
+        fields = FoodSerializer.Meta.fields + ["portions", "ingredients", "nutrients"]
 
 
-class CustomIngredientSerializer(FoodSerializer):
-    """UC8 request body for a custom ingredient. Values are per 100 g."""
+class CustomFoodSerializer(FoodSerializer):
+    """UC8 request body for a custom ingredient. Nutrition values are per 100 g."""
+
+    portions = FoodPortionSerializer(many=True, required=False)
 
     class Meta(FoodSerializer.Meta):
+        fields = FoodSerializer.Meta.fields + ["portions"]
         extra_kwargs = {"calories_kcal": {"required": True}}
 
 
-class MealPresetItemSerializer(serializers.ModelSerializer):
+class RecipeIngredientSerializer(serializers.ModelSerializer):
     food = FoodSerializer(read_only=True)
     food_id = serializers.PrimaryKeyRelatedField(
         source="food", queryset=Food.objects.all(), write_only=True
     )
+    portion_id = serializers.PrimaryKeyRelatedField(
+        source="portion",
+        queryset=FoodPortion.objects.all(),
+        allow_null=True,
+        required=False,
+    )
 
     class Meta:
-        model = MealPresetItem
-        fields = ["id", "food", "food_id", "quantity_g", "position"]
+        model = RecipeIngredient
+        fields = ["id", "food", "food_id", "quantity_g", "portion_id", "position"]
+        read_only_fields = ["id"]
 
 
-class MealPresetSerializer(serializers.ModelSerializer):
-    """UC8 custom meal: a name and its ingredients."""
+class RecipeSerializer(serializers.ModelSerializer):
+    """UC8 custom meal / Recipe Database entry. `is_shared` = written by an administrator."""
 
-    items = MealPresetItemSerializer(many=True)
+    ingredients = RecipeIngredientSerializer(many=True)
 
     class Meta:
-        model = MealPreset
-        fields = ["id", "name", "items", "created_at"]
-        read_only_fields = ["id", "created_at"]
+        model = Recipe
+        fields = [
+            "id",
+            "name",
+            "instructions",
+            "servings",
+            "prep_time_minutes",
+            "ingredients",
+            "is_shared",
+            "is_archived",
+            "created_at",
+        ]
+        read_only_fields = ["id", "is_shared", "is_archived", "created_at"]
+
+
+class AllergenSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Allergen
+        fields = ["id", "code", "name"]
+
+
+class DietaryRestrictionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DietaryRestriction
+        fields = ["id", "code", "name"]

@@ -5,6 +5,12 @@ from . import views
 urlpatterns = [
     path("foods/", views.FoodListView.as_view(), name="food-list"),
     path("foods/<int:pk>/", views.FoodDetailView.as_view(), name="food-detail"),
-    path("meal-presets/", views.MealPresetListView.as_view(), name="meal-preset-list"),
-    path("meal-presets/<int:pk>/", views.MealPresetDetailView.as_view(), name="meal-preset-detail"),
+    path("recipes/", views.RecipeListView.as_view(), name="recipe-list"),
+    path("recipes/<int:pk>/", views.RecipeDetailView.as_view(), name="recipe-detail"),
+    path("allergens/", views.AllergenListView.as_view(), name="allergen-list"),
+    path(
+        "dietary-restrictions/",
+        views.DietaryRestrictionListView.as_view(),
+        name="dietary-restriction-list",
+    ),
 ]

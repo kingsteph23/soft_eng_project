@@ -5,13 +5,16 @@
 import { api } from './client';
 import type {
   CalendarData,
+  CustomFoodInput,
   Food,
+  FoodDetail,
   Goal,
   GoalsPage,
   MealItem,
   MealPlan,
-  MealPreset,
   Paginated,
+  Recipe,
+  ReferenceItem,
   SurveyResponse,
   User,
   WeightEntry,
@@ -20,14 +23,21 @@ import type {
 export const authApi = {
   csrf: () => api<null>('GET', '/auth/csrf/'),
   /** UC1 Register */
-  register: (email: string, password: string, timezone: string) =>
-    api<User>('POST', '/auth/register/', { email, password, timezone }),
+  register: (email: string, password: string, dateOfBirth: string, timezone: string) =>
+    api<User>('POST', '/auth/register/', {
+      email,
+      password,
+      date_of_birth: dateOfBirth,
+      timezone,
+    }),
   /** UC2 Log In */
   login: (email: string, password: string) =>
     api<User>('POST', '/auth/login/', { email, password }),
   logout: () => api<null>('POST', '/auth/logout/'),
   me: () => api<User>('GET', '/auth/me/'),
-  updateMe: (changes: Partial<Pick<User, 'first_name' | 'timezone'>>) =>
+  /** Deletes the account and ALL of the user's data. Cannot be undone. */
+  deleteAccount: (password: string) => api<null>('POST', '/auth/delete-account/', { password }),
+  updateMe: (changes: Partial<Pick<User, 'display_name' | 'timezone' | 'unit_system'>>) =>
     api<User>('PATCH', '/auth/me/', changes),
 };
 
@@ -45,14 +55,27 @@ export const foodsApi = {
       'GET',
       `/foods/?${new URLSearchParams({ search, ...(source ? { source } : {}) })}`,
     ),
-  /** stub */
-  get: (id: number) => api<Food>('GET', `/foods/${id}/`),
+  /** stub: one food with its portions, ingredients and nutrients */
+  get: (id: number) => api<FoodDetail>('GET', `/foods/${id}/`),
   /** stub: UC8 custom ingredient */
-  createCustom: (food: Partial<Food>) => api<Food>('POST', '/foods/', food),
-  /** stub: UC8 custom meals */
-  listMealPresets: () => api<MealPreset[]>('GET', '/meal-presets/'),
-  saveMealPreset: (preset: MealPreset) => api<MealPreset>('POST', '/meal-presets/', preset),
-  deleteMealPreset: (id: number) => api<null>('DELETE', `/meal-presets/${id}/`),
+  createCustom: (food: CustomFoodInput) => api<Food>('POST', '/foods/', food),
+  /** stub: archive (hide) one of your custom foods */
+  archiveCustom: (id: number) => api<null>('DELETE', `/foods/${id}/`),
+  /** Working: allergens to choose from in the survey */
+  allergens: () => api<ReferenceItem[]>('GET', '/allergens/'),
+  /** Working: dietary restrictions to choose from in the survey */
+  dietaryRestrictions: () => api<ReferenceItem[]>('GET', '/dietary-restrictions/'),
+};
+
+export const recipesApi = {
+  /** stub: Recipe Database (shared recipes plus your own) */
+  list: (search = '') => api<Recipe[]>('GET', `/recipes/?${new URLSearchParams({ search })}`),
+  /** stub */
+  get: (id: number) => api<Recipe>('GET', `/recipes/${id}/`),
+  /** stub: UC8 custom meal */
+  create: (recipe: Recipe) => api<Recipe>('POST', '/recipes/', recipe),
+  update: (id: number, recipe: Recipe) => api<Recipe>('PUT', `/recipes/${id}/`, recipe),
+  archive: (id: number) => api<null>('DELETE', `/recipes/${id}/`),
 };
 
 export const mealPlansApi = {
@@ -66,9 +89,12 @@ export const mealPlansApi = {
     api<MealPlan>('POST', `/meal-plans/${planId}/apply-preset/`, {
       weekly_preset_id: weeklyPresetId,
     }),
-  /** stub: UC7 insert a saved custom meal into a meal slot */
-  insertMealPreset: (mealId: number, mealPresetId: number) =>
-    api<MealPlan>('POST', `/meals/${mealId}/insert-preset/`, { meal_preset_id: mealPresetId }),
+  /** stub: UC7 insert a saved custom meal (recipe) into a meal slot */
+  insertRecipe: (mealId: number, recipeId: number, servings = 1) =>
+    api<MealPlan>('POST', `/meals/${mealId}/insert-recipe/`, {
+      recipe_id: recipeId,
+      servings,
+    }),
   /** stub */
   listWeeklyPresets: () => api<MealPlan[]>('GET', '/weekly-presets/'),
   saveWeeklyPreset: (planId: number, name: string) =>

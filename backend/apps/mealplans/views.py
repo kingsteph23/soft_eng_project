@@ -8,7 +8,7 @@ from common.stubs import not_implemented
 from .serializers import (
     ApplyWeeklyPresetSerializer,
     CheckItemSerializer,
-    InsertMealPresetSerializer,
+    InsertRecipeSerializer,
     MealItemSerializer,
     MealPlanSerializer,
     SaveWeeklyPresetSerializer,
@@ -49,14 +49,15 @@ class ApplyWeeklyPresetView(APIView):
         return not_implemented("UC7 Edit Meal Plan (insert weekly preset)")
 
 
-class InsertMealPresetView(APIView):
+class InsertRecipeView(APIView):
     @extend_schema(
-        request=InsertMealPresetSerializer,
+        request=InsertRecipeSerializer,
         responses=MealPlanSerializer,
-        summary="UC7 Insert a saved custom meal into a meal slot",
+        summary="UC7 Insert a saved custom meal (recipe) into a meal slot",
     )
     def post(self, request, pk: int):
-        return not_implemented("UC7 Edit Meal Plan (insert custom meal)")
+        """Copies the recipe's ingredients into the meal. Calls services.insert_recipe."""
+        return not_implemented("UC7 Edit Meal Plan (insert recipe)")
 
 
 class WeeklyPresetListView(APIView):

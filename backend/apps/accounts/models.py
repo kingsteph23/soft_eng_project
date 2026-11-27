@@ -42,8 +42,33 @@ class User(AbstractUser):
         MANUAL = "manual", "Manual"
         AUTOMATIC = "automatic", "Automatic"
 
+    class UnitSystem(models.TextChoices):
+        IMPERIAL = "imperial", "Imperial (lb, ft/in)"
+        METRIC = "metric", "Metric (kg, cm)"
+
+    # Identity: email is the unique login; display_name is free text (not unique), like Slack or
+    # Discord. Other users are never shown the email. Future features refer to users by id.
     username = None
-    email = models.EmailField("email address", unique=True)
+    first_name = None
+    last_name = None
+    email = models.EmailField("email address", unique=True, help_text="Used to log in.")
+    display_name = models.CharField(
+        max_length=50,
+        blank=True,
+        help_text="Optional name shown in the app (class diagram: username). Not unique.",
+    )
+    date_of_birth = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Required at registration; users must be 18+ (common/health.py). Age for "
+        "calorie and vitamin targets is computed from this. Empty only for admin accounts.",
+    )
+    unit_system = models.CharField(
+        max_length=10,
+        choices=UnitSystem.choices,
+        default=UnitSystem.IMPERIAL,
+        help_text="How the app DISPLAYS weights and heights. Storage is always metric.",
+    )
     timezone = models.CharField(
         max_length=64,
         default="America/New_York",
@@ -74,3 +99,10 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return self.email
+
+    # Django's built-in name helpers used first_name/last_name, which this model replaces.
+    def get_full_name(self) -> str:
+        return self.display_name or self.email
+
+    def get_short_name(self) -> str:
+        return self.display_name or self.email.split("@")[0]

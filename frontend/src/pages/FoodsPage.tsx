@@ -9,7 +9,11 @@ export function FoodsPage() {
   return (
     <PagePlaceholder
       title="Foods & Recipes"
-      useCases={['Food database (USDA FoodData Central)', 'UC8 Save Custom Preset']}
+      useCases={[
+        'Food Database: browse USDA foods, with portions and ingredients',
+        'Recipe Database: browse shared recipes and your own',
+        'UC8 Save Custom Preset (custom ingredients and recipes)',
+      ]}
       probe={probeFoods}
     />
   );

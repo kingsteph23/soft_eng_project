@@ -1,8 +1,11 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.accounts.models import User
+from apps.foods.models import Allergen, DietaryRestriction, Food
 
 IMPORTANCE_VALIDATORS = [MinValueValidator(0), MaxValueValidator(5)]
 
@@ -46,29 +49,39 @@ class SurveyResponse(models.Model):
     new_foods_importance = importance_field("trying new foods")
     taste_importance = importance_field("taste")
 
-    # For estimating maintenance calories
-    age = models.PositiveSmallIntegerField(
-        validators=[MinValueValidator(13), MaxValueValidator(120)]
-    )
+    # For estimating maintenance calories. Age is NOT asked again: it is computed from
+    # user.date_of_birth (collected at registration, 18+ only), so it never goes stale.
     sex = models.CharField(
         max_length=16,
         choices=Sex.choices,
         default=Sex.UNSPECIFIED,
-        help_text="Used by the calorie estimate formula. Not in the design document; added "
-        "because standard formulas depend on it.",
+        help_text="Used by the calorie estimate formula and for vitamin targets. Not in the "
+        "design document; added because standard formulas depend on it.",
     )
-    height_cm = models.DecimalField(max_digits=5, decimal_places=1)
+    height_cm = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        validators=[MinValueValidator(Decimal("100")), MaxValueValidator(Decimal("250"))],
+    )
     weight_kg = models.DecimalField(
-        max_digits=5, decimal_places=2, help_text="Also saved as the first body weight entry."
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("30")), MaxValueValidator(Decimal("350"))],
+        help_text="Also saved as the first body weight entry.",
     )
     activity_level = models.CharField(max_length=16, choices=ActivityLevel.choices)
 
-    # Food preferences. Each is a JSON list of strings, e.g. ["peanuts", "shellfish"].
-    allergies = models.JSONField(default=list, blank=True)
-    dietary_restrictions = models.JSONField(default=list, blank=True)
-    avoided_ingredients = models.JSONField(default=list, blank=True)
-    favorite_foods = models.JSONField(default=list, blank=True)
-    available_foods = models.JSONField(default=list, blank=True)
+    # Health rule (common/health.py): no weight-loss goals during pregnancy or breastfeeding,
+    # and vitamin targets use the pregnancy/lactation reference values.
+    pregnant_or_breastfeeding = models.BooleanField(default=False)
+
+    # Food preferences: links to real rows (not free text), so the plan generator can act on them.
+    # Each survey keeps its own selections, so retaking the survey preserves the old answers.
+    allergies = models.ManyToManyField(Allergen, blank=True, related_name="+")
+    dietary_restrictions = models.ManyToManyField(DietaryRestriction, blank=True, related_name="+")
+    avoided_ingredients = models.ManyToManyField(Food, blank=True, related_name="+")
+    favorite_foods = models.ManyToManyField(Food, blank=True, related_name="+")
+    available_foods = models.ManyToManyField(Food, blank=True, related_name="+")
 
     # Desired meal structure: JSON list of meal slots, see MealSlotSerializer for the shape.
     meal_structure = models.JSONField(default=list, blank=True)

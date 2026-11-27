@@ -102,6 +102,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- Users and login ---------------------------------------------------------------------------
 AUTH_USER_MODEL = "accounts.User"
+# Passwords are HASHED (one-way), never encrypted or stored as text. Argon2id is used for every
+# new password; the others stay listed only so older hashes still work and are upgraded to
+# Argon2id automatically the next time that user logs in.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
+]
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

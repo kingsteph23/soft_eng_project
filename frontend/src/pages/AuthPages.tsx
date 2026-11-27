@@ -1,15 +1,17 @@
-/** UC1 Register and UC2 Log In. Fully working. */
+/** UC1 Register and UC2 Log In. Fully working. Registration is 18+ only. */
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 
 import { useAuth } from '../auth/AuthContext';
+import { MINIMUM_AGE, NOT_MEDICAL_ADVICE, latestAdultBirthDate } from '../utils/health';
 
 function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const { user, login, register } = useAuth();
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -26,7 +28,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     setError(null);
     try {
       // On success the user is stored, this form re-renders, and the redirect above runs.
-      await (mode === 'login' ? login(email, password) : register(email, password));
+      await (mode === 'login' ? login(email, password) : register(email, password, dateOfBirth));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setSubmitting(false);
@@ -58,6 +60,19 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
+        {!isLogin && (
+          <label>
+            Date of birth (you must be {MINIMUM_AGE} or older)
+            <input
+              type="date"
+              autoComplete="bday"
+              required
+              max={latestAdultBirthDate()}
+              value={dateOfBirth}
+              onChange={(e) => setDateOfBirth(e.target.value)}
+            />
+          </label>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -77,6 +92,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
             </>
           )}
         </p>
+        {!isLogin && <p className="muted small">{NOT_MEDICAL_ADVICE}</p>}
       </form>
     </main>
   );
