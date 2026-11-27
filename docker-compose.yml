@@ -1,0 +1,72 @@
+# Local development. Start everything:   docker compose up --build
+#   App:        http://localhost:5173
+#   API docs:   http://localhost:8000/api/docs/
+#   Admin:      http://localhost:8000/admin/
+# Stop:   Ctrl+C, then  docker compose down      (add -v to also wipe the local database)
+
+services:
+  db:
+    image: mysql:8.4
+    env_file: .env
+    environment:
+      TZ: UTC
+    ports:
+      - "${DB_HOST_PORT:-3307}:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./backend/docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --protocol=tcp -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend
+      target: dev
+    env_file: .env
+    environment:
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
+      VITE_USE_POLLING: "true"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      # Keep the container's own node_modules (Linux builds) instead of your computer's.
+      - /app/node_modules
+    depends_on:
+      - backend
+
+  scheduler:
+    build:
+      context: ./backend
+      target: dev
+    env_file: .env
+    command: ["supercronic", "/app/scheduler/crontab"]
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
+volumes:
+  db_data:

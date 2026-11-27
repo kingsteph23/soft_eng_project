@@ -1,0 +1,5 @@
+# Schedule for the scheduler container (supercronic, standard cron syntax, times in UTC).
+#
+# UC5 Run Weekly Plan Update: check at the start of every hour. The job itself decides which
+# users are due (local Monday 00:00-04:00, not yet processed), so most runs finish instantly.
+0 * * * * cd /app && python manage.py run_weekly_update

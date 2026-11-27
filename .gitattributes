@@ -1,0 +1,21 @@
+# Store and check out every text file with Linux (LF) line endings.
+# Docker containers run Linux: a shell script saved with Windows (CRLF)
+# line endings fails inside a container with a confusing "not found" error.
+* text=auto eol=lf
+
+# Windows-only scripts keep Windows line endings.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary

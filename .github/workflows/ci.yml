@@ -1,0 +1,47 @@
+# Runs on every pull request and every push to main: backend tests + lint, frontend checks.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the example settings
+        run: cp .env.example .env
+      - name: Build the backend image
+        run: docker compose build backend
+      - name: Lint (ruff)
+        run: docker compose run --rm --no-deps backend sh -c "ruff check . && ruff format --check ."
+      - name: Check for missing migrations
+        run: docker compose run --rm backend python manage.py makemigrations --check --dry-run
+      - name: Tests (pytest, against MySQL)
+        run: docker compose run --rm backend pytest
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

@@ -1,0 +1,84 @@
+# Production: everything on one server (AWS EC2 t4g.small, 2 GB, no swap). See DEPLOY.md.
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Can also be tried on a laptop before deploying (see DEPLOY.md, "Test production locally").
+
+services:
+  db:
+    image: mysql:8.4
+    env_file: .env.prod
+    environment:
+      TZ: UTC
+    # Memory limits sized so MySQL, Django and Nginx fit in 2 GB without swap.
+    command:
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=256M
+      - --max-connections=40
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --protocol=tcp -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    env_file: .env.prod
+    environment:
+      RUN_MIGRATIONS: "true"
+    volumes:
+      - ./data:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: ./backend
+      target: prod
+    env_file: .env.prod
+    command: ["supercronic", "/app/scheduler/crontab"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Nightly database backup, keeping the last 7 days in ./backups on the server.
+  db-backup:
+    image: mysql:8.4
+    env_file: .env.prod
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          sleep 86400
+          FILE=/backups/mealprep-$$(date +%F).sql.gz
+          mysqldump -h db -u root -p"$$MYSQL_ROOT_PASSWORD" --single-transaction --routines "$$MYSQL_DATABASE" | gzip > "$$FILE" \
+            && echo "Backup written: $$FILE" || echo "Backup FAILED"
+          find /backups -name 'mealprep-*.sql.gz' -mtime +7 -delete
+        done
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      target: prod
+    env_file: .env.prod
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  db_data:

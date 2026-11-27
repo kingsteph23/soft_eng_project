@@ -1,0 +1,6 @@
+# Development and test tools. Also what the optional editor venv installs:
+#   pip install -r backend\requirements-dev.txt
+-r requirements.txt
+pytest>=8,<9
+pytest-django>=4.9,<5
+ruff>=0.8,<1

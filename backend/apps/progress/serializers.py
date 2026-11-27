@@ -1,0 +1,59 @@
+from rest_framework import serializers
+
+from .models import Goal, GoalBenefit, WeightEntry
+
+
+class GoalSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Goal
+        fields = ["id", "goal_type", "horizon", "target_value", "unit", "importance", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
+class GoalProgressSerializer(serializers.Serializer):
+    goal = GoalSerializer()
+    value = serializers.DecimalField(max_digits=9, decimal_places=2)
+    percent_complete = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    computed_at = serializers.DateTimeField()
+
+
+class GoalBenefitSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = GoalBenefit
+        fields = ["goal_type", "text", "source_url"]
+
+
+class WeightEntrySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WeightEntry
+        fields = ["id", "weight_kg", "recorded_at"]
+        read_only_fields = ["id"]
+        extra_kwargs = {"recorded_at": {"required": False}}
+
+
+class GoalsPageSerializer(serializers.Serializer):
+    """UC10: everything the goals page shows, in one response (one request keeps it fast)."""
+
+    daily_goals = GoalProgressSerializer(many=True)
+    long_term_goals = GoalProgressSerializer(many=True)
+    maintenance_calories_kcal = serializers.IntegerField(allow_null=True)
+    weight_history = WeightEntrySerializer(many=True)
+    random_benefit = GoalBenefitSerializer(allow_null=True)
+
+
+class UpdateGoalsSerializer(serializers.Serializer):
+    """UC12: the full new set of goals. Replaces the active goals (old ones are kept inactive)."""
+
+    goals = GoalSerializer(many=True)
+
+
+class CalendarDaySerializer(serializers.Serializer):
+    date = serializers.DateField()
+    complete = serializers.BooleanField()
+
+
+class CalendarSerializer(serializers.Serializer):
+    """UC11: from account creation to today, each day complete or incomplete."""
+
+    account_created_on = serializers.DateField(help_text="In the user's timezone.")
+    days = CalendarDaySerializer(many=True)

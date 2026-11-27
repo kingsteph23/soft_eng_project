@@ -1,0 +1,2 @@
+# MySQL driver. Installed inside Docker (needs C build tools, which the Docker image has).
+mysqlclient>=2.2,<3

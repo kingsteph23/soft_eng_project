@@ -1,0 +1,7 @@
+from django.apps import AppConfig
+
+
+class ProgressConfig(AppConfig):
+    name = "apps.progress"
+    label = "progress"
+    verbose_name = "Goals and progress"
