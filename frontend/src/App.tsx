@@ -4,9 +4,13 @@ import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
-import { CalendarPage, FoodsPage, GoalsPage, MealPlanPage, SurveyPage } from './pages/FeaturePages';
+import { CalendarPage } from './pages/CalendarPage';
+import { FoodsPage } from './pages/FoodsPage';
+import { GoalsPage } from './pages/GoalsPage';
 import { HomePage } from './pages/HomePage';
+import { MealPlanPage } from './pages/MealPlanPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SurveyPage } from './pages/SurveyPage';
 
 /** Screens follow the design document's state diagram. */
 export function App() {

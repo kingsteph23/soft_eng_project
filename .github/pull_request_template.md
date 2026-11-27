@@ -5,7 +5,7 @@
 ## Checklist
 
 - [ ] Business logic is in `services.py`, not in views (controllers stay thin)
-- [ ] Removed the endpoint's line from `STUBBED_ENDPOINTS` (backend/common/tests/test_api_contract.py) and added real tests
+- [ ] Removed the endpoint's line from `STUBBED_ENDPOINTS` in my app's `tests/test_endpoints.py` and added real tests
 - [ ] New or changed models have a migration (`makemigrations`), and I pulled `main` first
 - [ ] Tested in the browser with `docker compose up`
 - [ ] No request takes more than 1 second in the logs (NFR: 4 seconds per action)

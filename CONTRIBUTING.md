@@ -17,9 +17,9 @@ Work is split by Django app, so people rarely edit the same files:
 
 | Area | Apps / folders | Owner |
 |---|---|---|
-| Accounts and survey (UC1-UC4, Settings) | `apps/accounts`, `apps/onboarding`, `pages/` for those screens | _TBD_ |
-| Foods and meal plans (UC6-UC9, food database, plan generation) | `apps/foods`, `apps/mealplans` | _TBD_ |
-| Progress and scheduling (UC5, UC10-UC14) | `apps/progress`, `apps/scheduling` | _TBD_ |
+| Accounts and survey (UC1-UC4, Settings) | `apps/accounts`, `apps/onboarding`; `AuthPages.tsx`, `SurveyPage.tsx`, `SettingsPage.tsx` | _TBD_ |
+| Foods and meal plans (UC6-UC9, food database, plan generation) | `apps/foods`, `apps/mealplans`; `FoodsPage.tsx`, `MealPlanPage.tsx` | _TBD_ |
+| Progress and scheduling (UC5, UC10-UC14) | `apps/progress`, `apps/scheduling`; `GoalsPage.tsx`, `CalendarPage.tsx` | _TBD_ |
 | Shared code | `common/`, `config/`, `frontend/src/api/`, Docker, CI | everyone, with a heads-up in the team chat |
 
 Each owner builds full features: the backend endpoint and service, and the frontend page.
@@ -31,9 +31,11 @@ Each owner builds full features: the backend endpoint and service, and the front
 2. Write the logic in the service function in `services.py`.
 3. Make the controller in `views.py` call it: validate with the serializer, call the service,
    return the serializer's output. Remove the `return not_implemented(...)` line.
-4. Remove the endpoint from `STUBBED_ENDPOINTS` in `backend/common/tests/test_api_contract.py`
-   and write real tests in your app's `tests/` folder.
-5. Build the page in `frontend/src/pages/`, using the functions in `frontend/src/api/endpoints.ts`.
+4. Remove the endpoint from `STUBBED_ENDPOINTS` in your app's `tests/test_endpoints.py`
+   (e.g. `backend/apps/mealplans/tests/test_endpoints.py`) and write real tests in that folder.
+5. Replace the placeholder in your page's own file (e.g. `frontend/src/pages/MealPlanPage.tsx`;
+   one page per file), using the functions in `frontend/src/api/endpoints.ts`. Put pieces used
+   only by your page in `frontend/src/components/<page-name>/`.
 6. Run the checks (see the README, section 4), then open a pull request.
 
 ## Changing the API contract
