@@ -213,6 +213,8 @@ export interface Goal {
   goal_type: GoalType;
   horizon: 'daily' | 'long_term';
   target_value: string | null;
+  /** Daily calories/protein: true when the user set their own target (UC12). */
+  is_custom_target?: boolean;
   unit: string;
   importance: number;
   /** Weight-change goals only. */
@@ -242,6 +244,17 @@ export interface GoalsPage {
   maintenance_calories_kcal: number | null;
   weight_history: WeightEntry[];
   random_benefit: { goal_type: GoalType; text: string; source_url: string } | null;
+  /** UC12: the recommended target and the range the user may choose their own in. */
+  calorie_target: TargetLimits;
+  protein_target: TargetLimits;
+  /** Why weight loss is not available (underweight, pregnancy), or null. */
+  weight_loss_blocked_reason: string | null;
+}
+
+export interface TargetLimits {
+  recommended: number | null;
+  min: number | null;
+  max: number | null;
 }
 
 export interface CalendarData {

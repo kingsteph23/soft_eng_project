@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { mealPlansApi, progressApi, recipesApi } from '../api/endpoints';
 import type { Food, Meal, MealItem, MealPlan, MealType, Recipe } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { FoodDetails } from '../components/FoodDetails';
 import { FoodPicker } from '../components/FoodPicker';
 import { ErrorMessage, Loading, Macros, Modal, ProgressBar, useLoad } from '../components/ui';
 import {
@@ -23,25 +24,7 @@ import {
   totalsToNumbers,
   weekdayIndex,
 } from '../utils/format';
-
-/** The PUT body: items refer to foods by id; ids of existing items keep their check-offs. */
-function toPayload(plan: MealPlan): MealPlan {
-  return {
-    ...plan,
-    meals: plan.meals.map((meal, mealIndex) => ({
-      ...meal,
-      position: meal.position ?? mealIndex,
-      items: meal.items.map((item, i) => ({
-        id: item.id,
-        food_id: item.food_id ?? item.food?.id,
-        quantity_g: item.quantity_g,
-        portion_id: item.portion_id ?? null,
-        from_recipe_id: item.from_recipe_id ?? null,
-        position: i,
-      })),
-    })),
-  };
-}
+import { moveMeal, toPayload } from '../utils/plan';
 
 export function MealPlanPage() {
   const { user } = useAuth();
@@ -53,6 +36,7 @@ export function MealPlanPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [recipeFor, setRecipeFor] = useState<Meal | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [details, setDetails] = useState<{ id: number; grams: string } | null>(null);
 
   const {
     data: plan,
@@ -96,6 +80,28 @@ export function MealPlanPage() {
       setPlan(await mealPlansApi.week(weekStart));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not update.');
+    }
+  }
+
+  async function generate() {
+    if (!plan) return;
+    const hasMeals = plan.meals.length > 0;
+    if (
+      hasMeals &&
+      !window.confirm(
+        'Replace this week with a new automatic plan? Days where you already checked off food are kept.',
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      setPlan(await mealPlansApi.generate(plan.id));
+      setActionError(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not generate the plan.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -167,6 +173,9 @@ export function MealPlanPage() {
           >
             Next →
           </button>
+          <button type="button" className="secondary" onClick={() => void generate()}>
+            Generate week
+          </button>
           <button type="button" onClick={() => setPresetsOpen(true)}>
             Weekly presets
           </button>
@@ -232,18 +241,47 @@ export function MealPlanPage() {
       )}
 
       <div className="stack">
-        {meals.length === 0 && (
-          <div className="card empty">
-            <p>No meals planned for {DAY_NAMES[day]}.</p>
-            <button type="button" onClick={addMeal}>
-              + Add a meal
-            </button>
+        {plan.meals.length === 0 ? (
+          <div className="card">
+            <h2>Create a plan for this week</h2>
+            <p className="muted">This week is empty. How do you want to start?</p>
+            <div className="choice-grid">
+              <button type="button" className="choice" onClick={() => void generate()}>
+                <strong>Generate automatically</strong>
+                <span className="muted small">
+                  A full week from your goals, preferences and calorie target.
+                </span>
+              </button>
+              <button type="button" className="choice" onClick={() => setPresetsOpen(true)}>
+                <strong>Use a weekly preset</strong>
+                <span className="muted small">Copy a week you saved before.</span>
+              </button>
+              <button type="button" className="choice" onClick={addMeal}>
+                <strong>Start blank</strong>
+                <span className="muted small">Add your own meals and foods, day by day.</span>
+              </button>
+            </div>
           </div>
+        ) : (
+          meals.length === 0 && (
+            <div className="card empty">
+              <p>No meals planned for {DAY_NAMES[day]}.</p>
+              <button type="button" onClick={addMeal}>
+                + Add a meal
+              </button>
+            </div>
+          )
         )}
-        {meals.map((meal) => (
+        {meals.map((meal, index) => (
           <MealCard
             key={meal.id ?? `new-${meal.position}`}
             meal={meal}
+            canMoveUp={index > 0}
+            canMoveDown={index < meals.length - 1}
+            onMove={(direction) => void save(moveMeal(plan, meal, direction))}
+            onShowFood={(item) =>
+              item.food && setDetails({ id: item.food.id, grams: item.quantity_g })
+            }
             canCheck={!isFuture}
             onToggle={toggle}
             onChange={(change) => editMeal(meal.id, change)}
@@ -262,6 +300,9 @@ export function MealPlanPage() {
         )}
       </div>
 
+      {details && (
+        <FoodDetails id={details.id} grams={details.grams} onClose={() => setDetails(null)} />
+      )}
       {recipeFor && (
         <InsertRecipe
           meal={recipeFor}
@@ -291,6 +332,10 @@ const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack', 'other'
 
 function MealCard({
   meal,
+  canMoveUp,
+  canMoveDown,
+  onMove,
+  onShowFood,
   canCheck,
   onToggle,
   onChange,
@@ -298,6 +343,10 @@ function MealCard({
   onInsertRecipe,
 }: {
   meal: Meal;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMove: (direction: -1 | 1) => void;
+  onShowFood: (item: MealItem) => void;
   canCheck: boolean;
   onToggle: (item: MealItem) => void;
   onChange: (change: (meal: Meal) => Meal) => void;
@@ -336,6 +385,28 @@ function MealCard({
             </option>
           ))}
         </select>
+        <span className="row" style={{ gap: '0.1rem' }}>
+          <button
+            type="button"
+            className="ghost small"
+            disabled={!canMoveUp}
+            aria-label={`Move ${meal.name} up`}
+            title="Move up"
+            onClick={() => onMove(-1)}
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            className="ghost small"
+            disabled={!canMoveDown}
+            aria-label={`Move ${meal.name} down`}
+            title="Move down"
+            onClick={() => onMove(1)}
+          >
+            ▼
+          </button>
+        </span>
         <span className="grow" />
         <Macros macros={sumMacros(meal.items)} />
         <button
@@ -363,14 +434,19 @@ function MealCard({
                 onChange={() => onToggle(item)}
               />
               <div>
-                <div className="food-name" title={item.food?.name}>
+                <button
+                  type="button"
+                  className="food-name link"
+                  title={`${item.food?.name} (details)`}
+                  onClick={() => onShowFood(item)}
+                >
                   {shortName(item.food?.name ?? '')}
                   {item.from_recipe_id && (
                     <span className="chip" style={{ marginLeft: '0.4rem' }}>
                       recipe
                     </span>
                   )}
-                </div>
+                </button>
                 <Macros macros={itemMacros(item.food, item.quantity_g)} />
               </div>
               <GramsInput

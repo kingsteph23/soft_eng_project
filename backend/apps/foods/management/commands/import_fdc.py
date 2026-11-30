@@ -257,7 +257,9 @@ class Command(BaseCommand):
                     if info is None:
                         continue
                     info["usda_code"] = (row.get(code_column) or "").strip()
-                    category = wweia.get(row.get("wweia_category_code", ""))
+                    # The column name changed between releases (2024-10: wweia_category_number).
+                    code = row.get("wweia_category_number") or row.get("wweia_category_code") or ""
+                    category = wweia.get(code)
                     if category and not info["category"]:
                         info["category"] = category[:255]
         return foods
@@ -265,10 +267,23 @@ class Command(BaseCommand):
     # --- 3. Nutrient amounts (per 100 g), only those we keep ----------------------------------
     def read_amounts(self, source: CsvSource, foods: dict) -> dict[int, dict[int, Decimal]]:
         wanted = MACRO_IDS | TRACKED_MICRONUTRIENTS.keys()
+        # Some releases (e.g. FNDDS 2024-10) put USDA's older nutrient NUMBER in
+        # food_nutrient.nutrient_id (208 = Energy) instead of the id (1008). nutrient.csv maps
+        # one to the other; translate numbers that are not themselves a known id.
+        known_ids: set[int] = set()
+        id_by_number: dict[int, int] = {}
+        with source.rows("nutrient.csv") as rows:
+            for row in rows:
+                known_ids.add(int(row["id"]))
+                number = to_decimal(row.get("nutrient_nbr"))
+                if number is not None and number == int(number):
+                    id_by_number[int(number)] = int(row["id"])
         amounts: dict[int, dict[int, Decimal]] = defaultdict(dict)
         with source.rows("food_nutrient.csv") as rows:
             for row in rows:
                 nutrient_id = int(row["nutrient_id"])
+                if nutrient_id not in known_ids:
+                    nutrient_id = id_by_number.get(nutrient_id, nutrient_id)
                 fdc_id = int(row["fdc_id"])
                 if nutrient_id in wanted and fdc_id in foods:
                     amount = to_decimal(row["amount"])

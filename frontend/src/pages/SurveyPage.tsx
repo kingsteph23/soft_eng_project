@@ -38,8 +38,12 @@ const IMPORTANCES: { key: keyof Answers; label: string; hint: string }[] = [
   { key: 'taste_importance', label: 'Taste', hint: 'More of your favorite foods' },
 ];
 
-const LOSS_RATES = ['0.25', '0.5', '0.75', '0.9'];
-const GAIN_RATES = ['0.25', '0.5'];
+/** Suggested paces: a 250 or 500 kcal daily deficit/surplus (stored as kg per week,
+ * 7,700 kcal per kg). Users can set their own calorie target later, on the Goals page. */
+const PACES = [
+  { kcal: 250, rate: '0.23', label: 'Gentle' },
+  { kcal: 500, rate: '0.45', label: 'Standard' },
+];
 
 const DEFAULT_SLOTS: MealSlot[] = [
   { name: 'Breakfast', meal_type: 'breakfast', calories_min: 400, calories_max: 600 },
@@ -70,6 +74,12 @@ const EMPTY: Answers = {
 function rateLabel(kg: string, units: 'imperial' | 'metric') {
   return units === 'metric' ? `${kg} kg` : `${round(num(kg) / 0.45359237, 1)} lb`;
 }
+
+const MACROS = [
+  ['protein_g', 'Protein'],
+  ['carbs_g', 'Carbs'],
+  ['fat_g', 'Fat'],
+] as const;
 
 export function SurveyPage() {
   const { user, refresh } = useAuth();
@@ -182,6 +192,14 @@ export function SurveyPage() {
     if (step === 1 && answers.weight_direction === 'lose' && lossBlocked) return lossBlocked;
     if (step === 3 && customMeals) {
       if (answers.meal_structure.length === 0) return 'Add at least one meal.';
+      const badMacro = answers.meal_structure.find((m) =>
+        MACROS.some(([macro]) => {
+          const low = m[`${macro}_min`];
+          const high = m[`${macro}_max`];
+          return low !== undefined && high !== undefined && low > high;
+        }),
+      );
+      if (badMacro) return `Check "${badMacro.name}": a macro minimum is above its maximum.`;
       const bad = answers.meal_structure.find(
         (m) => !m.name.trim() || m.calories_min > m.calories_max,
       );
@@ -356,7 +374,10 @@ export function SurveyPage() {
                   disabled={direction === 'lose' && Boolean(lossBlocked)}
                   onSelect={() => {
                     set('weight_direction', direction);
-                    set('weekly_rate_kg', direction === 'maintain' ? null : '0.5');
+                    set(
+                      'weekly_rate_kg',
+                      direction === 'maintain' ? null : direction === 'lose' ? '0.45' : '0.23',
+                    );
                   }}
                   title={
                     { lose: 'Lose weight', maintain: 'Keep my weight', gain: 'Gain weight' }[
@@ -380,21 +401,22 @@ export function SurveyPage() {
             )}
             {answers.weight_direction !== 'maintain' && (
               <label style={{ marginTop: '1rem' }}>
-                How fast?
+                Pace
                 <select
                   value={answers.weekly_rate_kg ?? ''}
                   onChange={(e) => set('weekly_rate_kg', e.target.value)}
                 >
-                  {(answers.weight_direction === 'lose' ? LOSS_RATES : GAIN_RATES).map((rate) => (
-                    <option key={rate} value={rate}>
-                      {rateLabel(rate, units)} per week
+                  {PACES.map((pace) => (
+                    <option key={pace.rate} value={pace.rate}>
+                      {pace.label}: {pace.kcal} kcal a day{' '}
+                      {answers.weight_direction === 'lose' ? 'below' : 'above'} maintenance (about{' '}
+                      {rateLabel(pace.rate, units)} a week)
                     </option>
                   ))}
                 </select>
                 <span className="hint">
-                  {answers.weight_direction === 'lose'
-                    ? 'The CDC suggests about 1-2 lb (0.5-0.9 kg) a week; the app never goes faster, or below a safe calorie minimum.'
-                    : 'A slow gain keeps most of the added weight as muscle when combined with training.'}
+                  A starting suggestion. You can set your own calorie target any time on the Goals
+                  page (never below a safe minimum, or faster than 2 lb / 0.9 kg a week).
                 </span>
               </label>
             )}
@@ -655,6 +677,38 @@ function MealSlots({
               Remove
             </button>
           </label>
+          {MACROS.map(([macro, label]) => (
+            <label key={macro}>
+              {label} g (min / max, optional)
+              <span className="row" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  type="number"
+                  min={0}
+                  aria-label={`${slot.name} minimum ${label}`}
+                  value={slot[`${macro}_min`] ?? ''}
+                  onChange={(e) =>
+                    update(i, {
+                      [`${macro}_min`]: e.target.value === '' ? undefined : Number(e.target.value),
+                    })
+                  }
+                />
+                <input
+                  type="number"
+                  min={0}
+                  aria-label={`${slot.name} maximum ${label}`}
+                  value={slot[`${macro}_max`] ?? ''}
+                  onChange={(e) =>
+                    update(i, {
+                      [`${macro}_max`]: e.target.value === '' ? undefined : Number(e.target.value),
+                    })
+                  }
+                />
+              </span>
+            </label>
+          ))}
+          <hr
+            style={{ gridColumn: '1 / -1', border: 'none', borderTop: '1px solid var(--border)' }}
+          />
         </div>
       ))}
       <button
@@ -676,7 +730,8 @@ function MealSlots({
       </button>
       <p className="hint" style={{ marginTop: '0.5rem' }}>
         Your meals are scaled to reach your daily calorie target, staying inside each range when
-        possible.
+        possible. Macro ranges are optional: automatic plans resize foods to fit them as closely as
+        the foods allow.
       </p>
     </div>
   );

@@ -75,7 +75,7 @@ def generate_week(user: User, week_start: date) -> MealPlan:
 
     plan = get_or_create_week_plan(user, week_start)
     survey = progress.latest_survey(user)
-    daily_kcal = progress.calorie_target(user)
+    daily_kcal = progress.active_calorie_target(user)  # the user's own target, if set
     if daily_kcal is None:
         return plan  # no calorie estimate yet (survey not taken): leave the week blank
     muscle = user.goals.filter(is_active=True, goal_type=GoalType.MUSCLE_CHANGE).first()

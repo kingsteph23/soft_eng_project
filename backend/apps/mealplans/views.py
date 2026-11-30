@@ -94,6 +94,22 @@ class ApplyWeeklyPresetView(APIView):
         return _plan_response(plan)
 
 
+class GenerateWeekView(APIView):
+    @extend_schema(
+        request=None,
+        responses=MealPlanSerializer,
+        summary="New Plan: generate this week automatically",
+    )
+    def post(self, request, pk: int):
+        """Fills the week from the user's goals and preferences (the same generator as automatic
+        mode). Days where food is already checked off are kept."""
+        plan = _own_plan(request, pk, preset=False)
+        if not request.user.survey_responses.exists():
+            raise ValidationError({"detail": "Take the dietary survey first."})
+        services.generate_week(request.user, plan.week_start)
+        return _plan_response(plan)
+
+
 class InsertRecipeView(APIView):
     @extend_schema(
         request=InsertRecipeSerializer,

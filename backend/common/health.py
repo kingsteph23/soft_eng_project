@@ -24,6 +24,16 @@ MAX_WEIGHT_LOSS_KG_PER_WEEK = Decimal("0.9")  # 2 lb = 0.907 kg
 VERY_LOW_CALORIE_DIET_KCAL = 800
 # The app never plans below the LOWER end of those low-calorie-diet ranges.
 CALORIE_FLOOR_KCAL = {"female": 1000, "male": 1200, "unspecified": 1200}
+# Recommended daily calorie change for a weight goal: a 250-500 kcal deficit or surplus (the
+# app's starting suggestion; a 500 kcal/day deficit is about 1 lb a week). Users may set their
+# own target, but only within the limits below.
+RECOMMENDED_CALORIE_CHANGE_KCAL = (250, 500)
+# Largest daily deficit a user may choose: the CDC's 2 lb (0.9 kg) a week, at about 7,700 kcal
+# per kg of body weight (0.9 x 7700 / 7 = 990).
+MAX_DAILY_DEFICIT_KCAL = 990
+# Largest daily surplus a user may choose. Not a published limit: it keeps typos (e.g. an extra
+# zero) out of the plan.
+MAX_DAILY_SURPLUS_KCAL = 1000
 # CDC adult BMI categories: underweight is below 18.5.
 # https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html
 UNDERWEIGHT_BMI = Decimal("18.5")
@@ -33,6 +43,9 @@ UNDERWEIGHT_BMI = Decimal("18.5")
 # who exercise and want to build or keep muscle. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5477153/
 PROTEIN_RDA_G_PER_KG = Decimal("0.8")
 PROTEIN_MUSCLE_G_PER_KG = (Decimal("1.4"), Decimal("2.0"))
+# Highest custom protein target: the same ISSN position stand notes intakes of 2.3-3.1 g/kg of
+# fat-free mass may help keep muscle during a calorie deficit; nothing higher is suggested.
+PROTEIN_MAX_G_PER_KG = Decimal("3.1")
 
 # --- Messages the app must show ---------------------------------------------------------------
 NOT_MEDICAL_ADVICE = (
@@ -86,3 +99,19 @@ def weight_loss_blocked_reason(
             "Please talk to a healthcare provider."
         )
     return None
+
+
+def calorie_target_limits(maintenance_kcal: int, sex: str, loss_blocked: bool) -> tuple[int, int]:
+    """The lowest and highest daily calorie target a user may choose for themselves.
+
+    Never below the calorie floor or a deficit faster than 0.9 kg (2 lb) a week; no deficit at
+    all when weight loss is not allowed (underweight, pregnancy or breastfeeding).
+    """
+    low = maintenance_kcal if loss_blocked else maintenance_kcal - MAX_DAILY_DEFICIT_KCAL
+    return max(low, calorie_floor(sex)), maintenance_kcal + MAX_DAILY_SURPLUS_KCAL
+
+
+def protein_target_limits(weight_kg: Decimal) -> tuple[int, int]:
+    """The lowest (adult RDA) and highest (ISSN) daily protein target, in grams."""
+    weight = Decimal(weight_kg)
+    return int(round(weight * PROTEIN_RDA_G_PER_KG)), int(round(weight * PROTEIN_MAX_G_PER_KG))

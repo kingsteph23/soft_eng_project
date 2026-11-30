@@ -11,6 +11,11 @@ urlpatterns = [
         name="meal-plan-apply-preset",
     ),
     path(
+        "meal-plans/<int:pk>/generate/",
+        views.GenerateWeekView.as_view(),
+        name="meal-plan-generate",
+    ),
+    path(
         "meals/<int:pk>/insert-recipe/",
         views.InsertRecipeView.as_view(),
         name="meal-insert-recipe",

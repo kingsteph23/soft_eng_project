@@ -86,6 +86,12 @@ class SurveyResponseSerializer(serializers.ModelSerializer):
             if reason:
                 raise serializers.ValidationError({"weight_direction": reason})
         for slot in attrs.get("meal_structure", []):
+            for macro in ("protein_g", "carbs_g", "fat_g"):
+                low, high = slot.get(f"{macro}_min"), slot.get(f"{macro}_max")
+                if low is not None and high is not None and low > high:
+                    raise serializers.ValidationError(
+                        {"meal_structure": f"{slot['name']}: {macro} minimum above maximum."}
+                    )
             if slot["calories_min"] > slot["calories_max"]:
                 raise serializers.ValidationError(
                     {"meal_structure": f"{slot['name']}: minimum calories above maximum."}

@@ -17,7 +17,10 @@ from common.health import (
     MAX_WEIGHT_LOSS_KG_PER_WEEK,
     PROTEIN_MUSCLE_G_PER_KG,
     PROTEIN_RDA_G_PER_KG,
+    RECOMMENDED_CALORIE_CHANGE_KCAL,
     age_on,
+    calorie_target_limits,
+    protein_target_limits,
     safe_calorie_target,
     weight_loss_blocked_reason,
 )
@@ -111,9 +114,85 @@ def calorie_target(user: User, maintenance_kcal: int | None = None) -> int | Non
     goal = active_weight_goal(user)
     adjustment = 0
     if goal and goal.weekly_rate_kg and goal.direction != Goal.Direction.MAINTAIN:
-        daily = int(goal.weekly_rate_kg * KCAL_PER_KG / 7)
+        daily = int(round(goal.weekly_rate_kg * KCAL_PER_KG / 7 / 50)) * 50  # nearest 50 kcal
         adjustment = -daily if goal.direction == Goal.Direction.LOSE else daily
     return safe_calorie_target(maintenance_kcal + adjustment, sex)
+
+
+def rate_for_calorie_change(kcal_per_day: int) -> Decimal:
+    """Weekly weight change (kg) that a daily calorie change corresponds to (7,700 kcal/kg)."""
+    return _q(Decimal(kcal_per_day) * 7 / KCAL_PER_KG)
+
+
+def default_weekly_rate(direction: str) -> Decimal | None:
+    """The starting suggestion: a 500 kcal/day deficit to lose, 250 kcal/day surplus to gain."""
+    low, high = RECOMMENDED_CALORIE_CHANGE_KCAL
+    if direction == Goal.Direction.LOSE:
+        return rate_for_calorie_change(high)
+    if direction == Goal.Direction.GAIN:
+        return rate_for_calorie_change(low)
+    return None
+
+
+def weight_loss_blocked(user: User) -> str | None:
+    survey = latest_survey(user)
+    weight = latest_weight_kg(user) or (survey.weight_kg if survey else None)
+    if survey is None or weight is None:
+        return None
+    return weight_loss_blocked_reason(
+        weight_kg=weight,
+        height_cm=survey.height_cm,
+        pregnant_or_breastfeeding=survey.pregnant_or_breastfeeding,
+    )
+
+
+def target_limits(user: User) -> dict:
+    """UC12: recommended daily calorie and protein targets, and the range a user may choose
+    their own in (common.health.calorie_target_limits / protein_target_limits)."""
+    estimate = latest_maintenance(user)
+    survey = latest_survey(user)
+    weight = latest_weight_kg(user)
+    calories = {"recommended": calorie_target(user), "min": None, "max": None}
+    if estimate:
+        low, high = calorie_target_limits(
+            estimate.calories_kcal,
+            survey.sex if survey else "unspecified",
+            loss_blocked=weight_loss_blocked(user) is not None,
+        )
+        calories |= {"min": low, "max": high}
+    protein = {"recommended": protein_target_g(user), "min": None, "max": None}
+    if weight:
+        low, high = protein_target_limits(weight)
+        protein |= {"min": low, "max": high}
+    return {"calorie_target": calories, "protein_target": protein}
+
+
+def active_calorie_target(user: User) -> int | None:
+    """The calorie target plans are built for: the user's own if they set one, otherwise the
+    recommended one. Always at least the calorie floor."""
+    goal = user.goals.filter(is_active=True, goal_type=GoalType.DAILY_CALORIES).first()
+    if goal and goal.target_value:
+        survey = latest_survey(user)
+        return safe_calorie_target(int(goal.target_value), survey.sex if survey else "unspecified")
+    return calorie_target(user)
+
+
+def refresh_recommended_targets(user: User) -> None:
+    """Keep recommended calorie/protein targets current (after a new estimate, weight or goal).
+    Targets the user typed themselves are left alone."""
+    for goal in user.goals.filter(
+        is_active=True,
+        is_custom_target=False,
+        goal_type__in=(GoalType.DAILY_CALORIES, GoalType.DAILY_PROTEIN),
+    ):
+        value = (
+            calorie_target(user)
+            if goal.goal_type == GoalType.DAILY_CALORIES
+            else protein_target_g(user)
+        )
+        if value is not None and goal.target_value != value:
+            goal.target_value = value
+            goal.save(update_fields=["target_value"])
 
 
 def protein_target_g(user: User) -> int | None:
@@ -166,6 +245,7 @@ def update_maintenance_estimate(user: User, ended_week_start: date) -> Maintenan
     estimate, _ = MaintenanceEstimate.objects.update_or_create(
         user=user, week_start=new_week, defaults={"calories_kcal": new_kcal}
     )
+    refresh_recommended_targets(user)
     return estimate
 
 
@@ -234,15 +314,12 @@ def check_weight_goal_allowed(user: User, goals: list[dict], survey=None) -> Non
 
 
 def _fill_targets(user: User, goals: list[Goal]) -> None:
-    """Daily calorie and protein goals get their numbers from the current estimates."""
+    """Recommended calorie and protein targets for goals without a custom one."""
     for goal in goals:
-        if goal.goal_type == GoalType.DAILY_CALORIES and goal.target_value is None:
-            goal.target_value = calorie_target(user)
-        elif goal.goal_type == GoalType.DAILY_PROTEIN and goal.target_value is None:
-            goal.target_value = protein_target_g(user)
-        elif goal.goal_type == GoalType.MUSCLE_CHANGE and goal.target_value is None:
+        if goal.goal_type == GoalType.MUSCLE_CHANGE and goal.target_value is None:
             goal.target_value = PROTEIN_MUSCLE_G_PER_KG[0]
-        goal.save()
+            goal.save(update_fields=["target_value"])
+    refresh_recommended_targets(user)
 
 
 def save_goals(user: User, goals: list[dict]) -> list[Goal]:
@@ -254,6 +331,34 @@ def save_goals(user: User, goals: list[dict]) -> list[Goal]:
     # Calorie and protein targets depend on the weight and muscle goals, so fill them after.
     _fill_targets(user, created)
     return created
+
+
+def check_custom_targets(user: User, goals: list[Goal]) -> None:
+    """A target the user typed must be inside the health limits (checked after the new goals
+    are saved, because the weight goal decides whether a deficit is allowed). Raises ValueError
+    with the reason; update_goals runs in a transaction, so nothing is kept."""
+    limits = target_limits(user)
+    for goal in goals:
+        if goal.goal_type not in (GoalType.DAILY_CALORIES, GoalType.DAILY_PROTEIN):
+            continue
+        if not goal.is_custom_target:
+            continue
+        if goal.target_value is None:
+            raise ValueError("Enter your own target, or use the recommended one.")
+        is_calories = goal.goal_type == GoalType.DAILY_CALORIES
+        info = limits["calorie_target" if is_calories else "protein_target"]
+        unit = "kcal" if is_calories else "g of protein"
+        if info["min"] is not None and goal.target_value < info["min"]:
+            why = (
+                "a safe calorie minimum, and no faster than 0.9 kg (2 lb) a week"
+                if is_calories
+                else "the adult RDA, 0.8 g per kg of body weight"
+            )
+            raise ValueError(
+                f"The lowest daily target allowed for you is {info['min']} {unit} ({why})."
+            )
+        if info["max"] is not None and goal.target_value > info["max"]:
+            raise ValueError(f"The highest daily target allowed is {info['max']} {unit}.")
 
 
 @transaction.atomic
@@ -270,6 +375,7 @@ def update_goals(user: User, goals: list[dict]) -> list[Goal]:
         if goal_type not in types:
             goals.append({"goal_type": goal_type, "horizon": Goal.Horizon.DAILY, "unit": unit})
     created = save_goals(user, goals)
+    check_custom_targets(user, created)
     recalculate(user)
     return created
 
@@ -286,10 +392,7 @@ def record_weight(user: User, weight_kg: Decimal, recorded_at: datetime | None =
         entry = WeightEntry.objects.create(
             user=user, weight_kg=weight_kg, recorded_at=recorded_at or timezone.now()
         )
-        protein = user.goals.filter(is_active=True, goal_type=GoalType.DAILY_PROTEIN).first()
-        if protein:
-            protein.target_value = protein_target_g(user)
-            protein.save(update_fields=["target_value"])
+        refresh_recommended_targets(user)
     recalculate(user)
     return entry
 
@@ -419,6 +522,8 @@ def goals_page(user: User) -> dict:
         "maintenance_calories_kcal": estimate.calories_kcal if estimate else None,
         "weight_history": list(user.weight_entries.order_by("-recorded_at")[:60]),
         "random_benefit": random.choice(benefits) if benefits else None,
+        **target_limits(user),
+        "weight_loss_blocked_reason": weight_loss_blocked(user),
     }
 
 

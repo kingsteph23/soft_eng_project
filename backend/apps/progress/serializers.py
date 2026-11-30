@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Goal, GoalBenefit, WeightEntry
@@ -14,6 +17,7 @@ class GoalSerializer(serializers.ModelSerializer):
             "direction",
             "weekly_rate_kg",
             "target_value",
+            "is_custom_target",
             "unit",
             "importance",
             "created_at",
@@ -51,6 +55,17 @@ class WeightEntrySerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
         extra_kwargs = {"recorded_at": {"required": False}}
 
+    def validate_recorded_at(self, value):
+        if value > timezone.now() + timedelta(minutes=5):
+            raise serializers.ValidationError("The date of a weight entry cannot be in the future.")
+        return value
+
+
+class TargetLimitsSerializer(serializers.Serializer):
+    recommended = serializers.IntegerField(allow_null=True)
+    min = serializers.IntegerField(allow_null=True)
+    max = serializers.IntegerField(allow_null=True)
+
 
 class GoalsPageSerializer(serializers.Serializer):
     """UC10: everything the goals page shows, in one response (one request keeps it fast)."""
@@ -60,6 +75,10 @@ class GoalsPageSerializer(serializers.Serializer):
     maintenance_calories_kcal = serializers.IntegerField(allow_null=True)
     weight_history = WeightEntrySerializer(many=True)
     random_benefit = GoalBenefitSerializer(allow_null=True)
+    # UC12: the recommended targets and the range a user may choose their own target in.
+    calorie_target = TargetLimitsSerializer()
+    protein_target = TargetLimitsSerializer()
+    weight_loss_blocked_reason = serializers.CharField(allow_null=True)
 
 
 class UpdateGoalsSerializer(serializers.Serializer):

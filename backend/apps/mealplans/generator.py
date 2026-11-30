@@ -19,7 +19,7 @@ the same plan, which makes the results reproducible and testable.
 """
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from apps.accounts.models import User
@@ -245,6 +245,19 @@ GROUPS = {
         ),
         "grams": (80, 250),
     },
+    "breakfast_plant_protein": {
+        "categories": ("Legumes and Legume Products", "Nut and Seed Products"),
+        "name_starts": (
+            "Tofu, firm",
+            "Tofu, extra firm",
+            "Soymilk, original and vanilla",
+            "Peanut butter, smooth style",
+            "Nuts, almond butter",
+            "Hummus, commercial",
+        ),
+        "exclude": ("with salt",),
+        "grams": (30, 300),
+    },
     "snack": {
         "categories": (
             "Fruits and Fruit Juices",
@@ -294,6 +307,10 @@ DEFAULT_SLOTS = [
     ("Snack", "snack", 0.10),
 ]
 HIGH_PROTEIN_G_PER_100G = Decimal("20")
+# When a group has no foods left for this user (e.g. no dairy or eggs), use this one instead.
+FALLBACK_GROUPS = {"breakfast_protein": "breakfast_plant_protein"}
+# Survey meal-structure macro names -> Food columns.
+MACRO_FIELDS = {"protein_g": "protein_g", "carbs_g": "carbs_g", "fat_g": "fat_g"}
 
 
 @dataclass
@@ -303,12 +320,15 @@ class Slot:
     calories: float
     min_kcal: float | None = None
     max_kcal: float | None = None
+    # Optional macro ranges from the survey's meal structure: {"protein_g": (min, max), ...}
+    macros: dict = field(default_factory=dict)
 
 
 @dataclass
 class Pick:
     food: Food
     grams: Decimal
+    group: str = "snack"
 
 
 def _text(food: Food) -> str:
@@ -382,8 +402,17 @@ class Generator:
         self.rng = random.Random(f"{user.pk}:{week_start.isoformat()}")
         self.candidates = Candidates(user, survey)
         self.used: dict[int, int] = {}
-        new_foods = survey.new_foods_importance if survey else 2
-        taste = survey.taste_importance if survey else 2
+        # Importance comes from the CURRENT goals (UC12 may have changed them since the survey);
+        # a goal type the user removed counts as 0. Before any goals exist, the survey decides.
+        from apps.progress.models import GoalType  # avoid a circular import
+
+        goals = {g.goal_type: g.importance for g in user.goals.filter(is_active=True)}
+        if goals:
+            new_foods = goals.get(GoalType.NEW_FOODS, 0)
+            taste = goals.get(GoalType.TASTE, 0)
+        else:
+            new_foods = survey.new_foods_importance if survey else 2
+            taste = survey.taste_importance if survey else 2
         # More variety when trying new foods matters; stronger pull to favorites when taste does.
         self.repeat_penalty = 1 + new_foods * 1.5
         self.favorite_weight = 4 * (1 + taste / 5)
@@ -400,6 +429,11 @@ class Generator:
                 (s["calories_min"] + s["calories_max"]) / 2,
                 s["calories_min"],
                 s["calories_max"],
+                {
+                    macro: (s.get(f"{macro}_min"), s.get(f"{macro}_max"))
+                    for macro in MACRO_FIELDS
+                    if s.get(f"{macro}_min") is not None or s.get(f"{macro}_max") is not None
+                },
             )
             for s in structure
         ]
@@ -415,9 +449,13 @@ class Generator:
                 s.calories += shortfall * s.calories / (sum(x.calories for x in slots) or 1)
         return slots
 
-    def _choose(self, group: str) -> Food | None:
+    def _choose(self, group: str) -> tuple[Food, str] | None:
         foods = self.candidates.groups.get(group) or []
-        if group in ("main_protein",) and self.protein_focus:
+        if not foods and group in FALLBACK_GROUPS:
+            # e.g. vegan breakfast: no dairy or eggs, so a plant protein instead.
+            group = FALLBACK_GROUPS[group]
+            foods = self.candidates.groups.get(group) or []
+        if group == "main_protein" and self.protein_focus:
             dense = [f for f in foods if (f.protein_g or 0) >= HIGH_PROTEIN_G_PER_100G]
             foods = dense or foods
         if not foods:
@@ -433,7 +471,7 @@ class Generator:
             weights.append(weight)
         food = self.rng.choices(foods, weights=weights, k=1)[0]
         self.used[food.pk] = self.used.get(food.pk, 0) + 1
-        return food
+        return food, group
 
     def meal(self, slot: Slot) -> list[Pick]:
         components = MEAL_COMPONENTS.get(slot.meal_type, MEAL_COMPONENTS["other"])
@@ -442,17 +480,81 @@ class Generator:
         picks: list[Pick] = []
         remaining = slot.calories
         for i, (group, share) in enumerate(components):
-            food = self._choose(group)
-            if food is None:
+            chosen = self._choose(group)
+            if chosen is None:
                 continue
-            low, high = GROUPS[group]["grams"]
+            food, used_group = chosen
+            low, high = GROUPS[used_group]["grams"]
             # The last component fills what the others left (within its limits).
             kcal = remaining if i == len(components) - 1 else slot.calories * share
             grams = kcal * 100 / float(food.calories_kcal)
             grams = max(low, min(high, round(grams / 5) * 5))
             remaining -= grams * float(food.calories_kcal) / 100
-            picks.append(Pick(food, Decimal(grams)))
+            picks.append(Pick(food, Decimal(grams), used_group))
+        if slot.macros:
+            fit_macros(picks, slot.macros)
         return picks
+
+    def day(self, slots: list[Slot]) -> list[list[Pick]]:
+        """One day's meals, then a top-up so the day lands close to the calorie target."""
+        meals = [self.meal(slot) for slot in slots]
+        top_up(meals, self.daily_kcal)
+        # The top-up resizes everything, so put meals with macro ranges back inside them; then
+        # balance the day's calories using only the meals that have no macro ranges.
+        for slot, picks in zip(slots, meals, strict=True):
+            if slot.macros:
+                fit_macros(picks, slot.macros, MAX_STRETCH)
+        free = [picks for slot, picks in zip(slots, meals, strict=True) if not slot.macros]
+        if free and len(free) < len(meals):
+            fixed = sum(_amount(p, "calories_kcal") for m in meals if m not in free for p in m)
+            top_up(free, self.daily_kcal - fixed)
+        return meals
+
+
+def _amount(pick: Pick, field: str) -> float:
+    return float(getattr(pick.food, field) or 0) * float(pick.grams) / 100
+
+
+def _set_grams(pick: Pick, grams: float, stretch: float = 1.0) -> None:
+    low, high = GROUPS[pick.group]["grams"]
+    pick.grams = Decimal(max(low, min(high * stretch, round(grams / 5) * 5)))
+
+
+def fit_macros(picks: list[Pick], macros: dict[str, tuple], stretch: float = 1.0) -> None:
+    """Best effort: move each meal toward the user's macro ranges (UC4 meal structure) by
+    resizing the food richest in that macro, within its portion limits."""
+    for macro, (low, high) in macros.items():
+        field = MACRO_FIELDS[macro]
+        current = sum(_amount(p, field) for p in picks)
+        target = low if low is not None and current < low else None
+        if target is None and high is not None and current > high:
+            target = high
+        if target is None:
+            continue
+        richest = max(picks, key=lambda p: float(getattr(p.food, field) or 0), default=None)
+        density = float(getattr(richest.food, field) or 0) if richest else 0
+        if not density:
+            continue
+        change = (target - current) * 100 / density
+        _set_grams(richest, float(richest.grams) + change, stretch)
+
+
+TOP_UP_TOLERANCE = 0.02  # aim for the calorie target +/- 2%
+MAX_STRETCH = 1.4  # a top-up may exceed a food's usual portion limit by up to 40%
+
+
+def top_up(meals: list[list[Pick]], target_kcal: float) -> None:
+    """Scale the day's portions so its calories land within 2% of the target. Portions grow or
+    shrink together (keeping each meal's balance), within each food's portion limits; if that
+    is not enough, they may grow up to 40% past the usual limit."""
+    picks = [pick for meal in meals for pick in meal]
+    for stretch in (1.0, MAX_STRETCH):
+        total = sum(_amount(p, "calories_kcal") for p in picks)
+        if not total or abs(total - target_kcal) <= target_kcal * TOP_UP_TOLERANCE:
+            return
+        factor = target_kcal / total
+        for pick in picks:
+            _set_grams(pick, float(pick.grams) * factor, stretch)
 
 
 def generate(user: User, week_start, survey, daily_kcal: int, protein_focus: bool):
@@ -460,5 +562,5 @@ def generate(user: User, week_start, survey, daily_kcal: int, protein_focus: boo
     generator = Generator(user, week_start, survey, daily_kcal, protein_focus)
     slots = generator.slots()
     for day in range(7):
-        for position, slot in enumerate(slots):
-            yield day, position, slot, generator.meal(slot)
+        for position, (slot, picks) in enumerate(zip(slots, generator.day(slots), strict=True)):
+            yield day, position, slot, picks

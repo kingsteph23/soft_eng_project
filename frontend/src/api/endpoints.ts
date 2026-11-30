@@ -84,6 +84,8 @@ export const mealPlansApi = {
     api<MealPlan>('GET', `/meal-plans/week/${weekStart ? `?week_start=${weekStart}` : ''}`),
   /** UC7 Edit Meal Plan */
   update: (plan: MealPlan) => api<MealPlan>('PUT', `/meal-plans/${plan.id}/`, plan),
+  /** New Plan: fill this week automatically (days with checked-off food are kept) */
+  generate: (planId: number) => api<MealPlan>('POST', `/meal-plans/${planId}/generate/`),
   /** UC7 insert a saved weekly plan */
   applyWeeklyPreset: (planId: number, weeklyPresetId: number) =>
     api<MealPlan>('POST', `/meal-plans/${planId}/apply-preset/`, {
@@ -110,8 +112,12 @@ export const progressApi = {
   updateGoals: (goals: Goal[]) => api<Goal[]>('PUT', '/goals/', { goals }),
   /** UC14 */
   weights: () => api<WeightEntry[]>('GET', '/weights/'),
-  recordWeight: (weightKg: string) =>
-    api<WeightEntry>('POST', '/weights/', { weight_kg: weightKg }),
+  /** recordedAt: ISO date-time; default now (UC14 "date of entry") */
+  recordWeight: (weightKg: string, recordedAt?: string) =>
+    api<WeightEntry>('POST', '/weights/', {
+      weight_kg: weightKg,
+      ...(recordedAt ? { recorded_at: recordedAt } : {}),
+    }),
   /** UC11 View Progress Calendar */
   calendar: (start?: string, end?: string) =>
     api<CalendarData>(

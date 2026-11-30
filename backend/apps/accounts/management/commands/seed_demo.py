@@ -11,6 +11,7 @@ import random
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
@@ -92,6 +93,11 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        # The demo password is public (it is in this file), so never create it on a real server.
+        if not settings.DEBUG:
+            raise CommandError(
+                "seed_demo only runs in development (DEBUG=True), never in production."
+            )
         if not Food.objects.filter(source=Food.Source.USDA).exists():
             raise CommandError("Import the USDA foods first (README, 'USDA food data').")
         rng = random.Random(42)
@@ -141,7 +147,7 @@ class Command(BaseCommand):
                 "meal_structure": [],
                 "planning_mode": User.PlanningMode.AUTOMATIC,
                 "weight_direction": "lose",
-                "weekly_rate_kg": Decimal("0.5"),
+                "weekly_rate_kg": Decimal("0.45"),  # a 500 kcal/day deficit
             },
         )
 

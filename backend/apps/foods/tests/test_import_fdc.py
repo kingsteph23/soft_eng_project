@@ -180,3 +180,28 @@ def test_ingredient_lines_keep_their_text_when_unlinked():
     dish = Food.objects.create(source=Food.Source.USDA, name="Dish")
     line = FoodIngredient.objects.create(food=dish, description="Secret spice", gram_weight=2)
     assert line.ingredient is None and str(line) == "Dish: 2 g Secret spice"
+
+
+def test_fndds_2024_release_format(tmp_path):
+    """The 2024-10 FNDDS release puts nutrient NUMBERS (208 = Energy) in food_nutrient.csv and
+    names the category column wweia_category_number; both must import."""
+    files = dict(FNDDS)
+    files["survey_fndds_food.csv"] = (
+        '"fdc_id","food_code","wweia_category_number","start_date","end_date"\n'
+        '"2705787","58106210","3602","2021-01-01","2023-12-31"\n'
+    )
+    files["food.csv"] = (
+        '"fdc_id","data_type","description","food_category_id","publication_date"\n'
+        '"2705787","survey_fndds_food","Topping from cheese pizza","3602","2024-10-31"\n'
+    )
+    files["food_nutrient.csv"] = (
+        '"id","fdc_id","nutrient_id","amount"\n'
+        '"1","2705787","208","215"\n'
+        '"2","2705787","203","9.5"\n'
+        '"3","2705787","401","1.2"\n'
+    )
+    call_command("import_fdc", str(make_folder(tmp_path, "fndds_2024", files)))
+    dish = Food.objects.get(fdc_id=2705787)
+    assert dish.category == "Pizza"
+    assert dish.calories_kcal == Decimal("215") and dish.protein_g == Decimal("9.5")
+    assert FoodNutrient.objects.get(food=dish, nutrient__usda_id=1162).amount == Decimal("1.2")

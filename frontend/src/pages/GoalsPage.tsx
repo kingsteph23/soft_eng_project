@@ -16,6 +16,7 @@ import type { UnitSystem } from '../utils/format';
 import {
   formatDate,
   formatWeight,
+  todayIn,
   fromDisplayWeight,
   num,
   round,
@@ -50,7 +51,7 @@ export function GoalsPage() {
           <p className="muted">Progress counts only the foods you checked off as eaten.</p>
         </div>
         <button type="button" onClick={() => setEditing(true)}>
-          Update goals
+          Create or update goals
         </button>
       </div>
 
@@ -98,7 +99,12 @@ export function GoalsPage() {
             </div>
           )}
         </div>
-        <WeightCard history={data.weight_history} units={units} onRecorded={reload} />
+        <WeightCard
+          history={data.weight_history}
+          units={units}
+          timeZone={user?.timezone ?? 'America/New_York'}
+          onRecorded={reload}
+        />
       </div>
 
       {editing && (
@@ -178,13 +184,17 @@ function GoalRow({ row, units }: { row: GoalProgress; units: UnitSystem }) {
 function WeightCard({
   history,
   units,
+  timeZone,
   onRecorded,
 }: {
   history: WeightEntry[];
   units: UnitSystem;
+  timeZone: string;
   onRecorded: () => Promise<void>;
 }) {
+  const today = todayIn(timeZone);
   const [weight, setWeight] = useState('');
+  const [date, setDate] = useState(today);
   const [failure, setFailure] = useState<string | null>(null);
 
   async function record(event: FormEvent) {
@@ -195,8 +205,11 @@ function WeightCard({
       return;
     }
     try {
-      await progressApi.recordWeight(kg.toFixed(2));
+      // Today: now. An earlier day: that morning (08:00 in the browser's time).
+      const when = date === today ? undefined : new Date(`${date}T08:00:00`).toISOString();
+      await progressApi.recordWeight(kg.toFixed(2), when);
       setWeight('');
+      setDate(today);
       setFailure(null);
       await onRecorded();
     } catch (err) {
@@ -214,10 +227,18 @@ function WeightCard({
           step="0.1"
           className="grow"
           style={{ width: 'auto', margin: 0 }}
-          placeholder={`Today's weight (${weightLabel(units)})`}
+          placeholder={`Weight (${weightLabel(units)})`}
           value={weight}
           aria-label="Weight"
           onChange={(e) => setWeight(e.target.value)}
+        />
+        <input
+          type="date"
+          style={{ width: 'auto', margin: 0 }}
+          value={date}
+          max={today}
+          aria-label="Date of entry"
+          onChange={(e) => setDate(e.target.value || today)}
         />
         <button type="submit" disabled={!weight}>
           Record
@@ -297,6 +318,23 @@ const OPTIONAL: { type: GoalType; horizon: Goal['horizon']; unit: string }[] = [
   { type: 'taste', horizon: 'daily', unit: 'favorite foods' },
 ];
 
+/** The suggested paces for a weight goal: a 250 or 500 kcal daily deficit/surplus. */
+const PACES = [
+  { kcal: 250, label: 'Gentle' },
+  { kcal: 500, label: 'Standard' },
+];
+const KCAL_PER_KG = 7700;
+
+/** Daily kcal -> weekly kg (what the backend stores), e.g. 500 -> "0.45". */
+function rateFor(kcal: number): string {
+  return ((kcal * 7) / KCAL_PER_KG).toFixed(2);
+}
+
+function paceOf(rate: string | null | undefined): number {
+  const kcal = (num(rate) * KCAL_PER_KG) / 7;
+  return kcal > 375 ? 500 : 250;
+}
+
 function EditGoals({
   data,
   units,
@@ -311,14 +349,24 @@ function EditGoals({
   const all = [...data.daily_goals, ...data.long_term_goals].map((r) => r.goal);
   const find = (type: GoalType) => all.find((g) => g.goal_type === type);
   const weight = find('weight_change');
+  const calorieGoal = find('daily_calories');
+  const proteinGoal = find('daily_protein');
   const [direction, setDirection] = useState<'lose' | 'maintain' | 'gain'>(
     (weight?.direction || 'maintain') as 'lose' | 'maintain' | 'gain',
   );
-  const [rate, setRate] = useState(weight?.weekly_rate_kg ?? '0.5');
+  const [pace, setPace] = useState(paceOf(weight?.weekly_rate_kg));
   const [target, setTarget] = useState(
     weight?.target_value
       ? round(toDisplayWeight(weight.target_value, units), 1).replace(/,/g, '')
       : '',
+  );
+  const [customCalories, setCustomCalories] = useState(Boolean(calorieGoal?.is_custom_target));
+  const [calories, setCalories] = useState(
+    String(Math.round(num(calorieGoal?.target_value ?? data.calorie_target.recommended))),
+  );
+  const [customProtein, setCustomProtein] = useState(Boolean(proteinGoal?.is_custom_target));
+  const [protein, setProtein] = useState(
+    String(Math.round(num(proteinGoal?.target_value ?? data.protein_target.recommended))),
   );
   const [importance, setImportance] = useState<Record<string, number>>(
     Object.fromEntries(
@@ -330,6 +378,16 @@ function EditGoals({
   );
   const [failure, setFailure] = useState<string | null>(null);
 
+  // The app's suggestion for the chosen goal: maintenance -/+ the pace, inside the safe range.
+  const limits = data.calorie_target;
+  const maintenance = data.maintenance_calories_kcal;
+  const change = direction === 'lose' ? -pace : direction === 'gain' ? pace : 0;
+  const recommended =
+    maintenance === null
+      ? null
+      : Math.min(limits.max ?? Infinity, Math.max(limits.min ?? 0, maintenance + change));
+  const lossBlocked = data.weight_loss_blocked_reason;
+
   async function save(event: FormEvent) {
     event.preventDefault();
     const goals: Goal[] = [
@@ -337,7 +395,7 @@ function EditGoals({
         goal_type: 'weight_change',
         horizon: 'long_term',
         direction,
-        weekly_rate_kg: direction === 'maintain' ? null : rate,
+        weekly_rate_kg: direction === 'maintain' ? null : rateFor(pace),
         target_value: target ? fromDisplayWeight(num(target), units) : null,
         unit: 'kg',
         importance: importance.weight_change ?? 0,
@@ -353,14 +411,16 @@ function EditGoals({
         goal_type: 'daily_calories',
         horizon: 'daily',
         unit: 'kcal',
-        target_value: null,
+        target_value: customCalories ? String(Math.round(num(calories))) : null,
+        is_custom_target: customCalories,
         importance: 3,
       },
       {
         goal_type: 'daily_protein',
         horizon: 'daily',
         unit: 'g',
-        target_value: null,
+        target_value: customProtein ? String(Math.round(num(protein))) : null,
+        is_custom_target: customProtein,
         importance: 3,
       },
     ];
@@ -372,10 +432,10 @@ function EditGoals({
     }
   }
 
-  const rates = direction === 'lose' ? ['0.25', '0.5', '0.75', '0.9'] : ['0.25', '0.5'];
   return (
-    <Modal title="Update goals" onClose={onClose}>
+    <Modal title="Create or update goals" onClose={onClose}>
       <form onSubmit={save}>
+        <h3>Weight</h3>
         <div className="field-row">
           <label>
             Weight goal
@@ -383,18 +443,25 @@ function EditGoals({
               value={direction}
               onChange={(e) => setDirection(e.target.value as typeof direction)}
             >
-              <option value="lose">Lose weight</option>
+              <option value="lose" disabled={Boolean(lossBlocked)}>
+                Lose weight
+              </option>
               <option value="maintain">Keep my weight</option>
               <option value="gain">Gain weight</option>
             </select>
           </label>
           {direction !== 'maintain' && (
             <label>
-              Per week
-              <select value={num(rate).toString()} onChange={(e) => setRate(e.target.value)}>
-                {rates.map((r) => (
-                  <option key={r} value={r}>
-                    {units === 'metric' ? `${r} kg` : `${round(num(r) / 0.45359237, 1)} lb`}
+              Pace
+              <select value={pace} onChange={(e) => setPace(Number(e.target.value))}>
+                {PACES.map((p) => (
+                  <option key={p.kcal} value={p.kcal}>
+                    {p.label}: {p.kcal} kcal a day {direction === 'lose' ? 'below' : 'above'}{' '}
+                    maintenance (about{' '}
+                    {units === 'metric'
+                      ? `${rateFor(p.kcal)} kg`
+                      : `${round(num(rateFor(p.kcal)) / 0.45359237, 1)} lb`}{' '}
+                    a week)
                   </option>
                 ))}
               </select>
@@ -410,7 +477,79 @@ function EditGoals({
             />
           </label>
         </div>
-        <h3>How much each goal matters (0 removes it)</h3>
+        {lossBlocked && <p className="status warn small">{lossBlocked}</p>}
+
+        <h3>Daily targets</h3>
+        <div className="card tight" style={{ marginBottom: '0.75rem' }}>
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={customCalories}
+              onChange={(e) => {
+                setCustomCalories(e.target.checked);
+                if (e.target.checked && recommended) setCalories(String(recommended));
+              }}
+            />
+            Set my own calorie target
+          </label>
+          <p className="muted small" style={{ margin: '0.4rem 0' }}>
+            Recommended for this goal: <strong>{recommended ?? '—'} kcal</strong> a day
+            {maintenance !== null && ` (your maintenance is about ${maintenance} kcal)`}.
+          </p>
+          {customCalories && (
+            <label style={{ margin: 0 }}>
+              My target (kcal a day)
+              <input
+                type="number"
+                min={limits.min ?? undefined}
+                max={limits.max ?? undefined}
+                value={calories}
+                onChange={(e) => setCalories(e.target.value)}
+              />
+              <span className="hint">
+                Allowed for you: {limits.min} to {limits.max} kcal. The lower limit keeps you above
+                a safe minimum and no faster than 0.9 kg (2 lb) of loss a week.
+              </span>
+            </label>
+          )}
+        </div>
+        <div className="card tight">
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={customProtein}
+              onChange={(e) => {
+                setCustomProtein(e.target.checked);
+                if (e.target.checked && data.protein_target.recommended) {
+                  setProtein(String(data.protein_target.recommended));
+                }
+              }}
+            />
+            Set my own protein target
+          </label>
+          <p className="muted small" style={{ margin: '0.4rem 0' }}>
+            Recommended now: <strong>{data.protein_target.recommended ?? '—'} g</strong> a day (1.4
+            g per kg when muscle matters to you, otherwise 0.8 g per kg).
+          </p>
+          {customProtein && (
+            <label style={{ margin: 0 }}>
+              My target (g a day)
+              <input
+                type="number"
+                min={data.protein_target.min ?? undefined}
+                max={data.protein_target.max ?? undefined}
+                value={protein}
+                onChange={(e) => setProtein(e.target.value)}
+              />
+              <span className="hint">
+                Allowed: {data.protein_target.min} to {data.protein_target.max} g (0.8 to 3.1 g per
+                kg of body weight).
+              </span>
+            </label>
+          )}
+        </div>
+
+        <h3 style={{ marginTop: '1rem' }}>How much each goal matters (0 removes it)</h3>
         {[{ type: 'weight_change' as GoalType }, ...OPTIONAL].map(({ type }) => (
           <div className="importance" key={type}>
             <strong>{LABELS[type]}</strong>
@@ -426,8 +565,8 @@ function EditGoals({
           </div>
         ))}
         <p className="muted small">
-          Your calorie and protein targets are recalculated from these goals. Weight loss is limited
-          to 0.9 kg (2 lb) a week and never plans below a safe calorie minimum.
+          Automatic plans use these goals from next time they are generated. Calorie and protein
+          targets you leave on &quot;recommended&quot; update as your estimate and weight change.
         </p>
         <ErrorMessage error={failure} />
         <div className="row between">

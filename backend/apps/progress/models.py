@@ -66,6 +66,11 @@ class Goal(models.Model):
         help_text="Planned change per week (kg, always positive). Weight loss is capped at "
         "0.9 kg (2 lb) per week (CDC).",
     )
+    is_custom_target = models.BooleanField(
+        default=False,
+        help_text="Daily calories/protein: True when the user typed their own target (UC12). "
+        "Otherwise the app keeps the recommended target up to date.",
+    )
     is_active = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(default=timezone.now)
 
