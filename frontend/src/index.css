@@ -1,17 +1,35 @@
-/* Minimal base styles. Replace freely once the team picks a look. */
+/* Meal Prep design system: plain CSS, one file. Colors and spacing are variables, so the whole
+   look can be adjusted in :root. Components: .card, .btn, .chip, .bar, .tabs, .grid-*. */
 :root {
   font-family:
+    Inter,
     system-ui,
     -apple-system,
     'Segoe UI',
     Roboto,
     sans-serif;
   line-height: 1.5;
-  color: #1f2933;
-  background: #f5f7f6;
+  color: var(--text);
+  background: var(--bg);
+
+  --bg: #f4f6f3;
+  --surface: #ffffff;
+  --surface-2: #f8faf7;
+  --border: #e2e7e0;
+  --text: #1d2a22;
+  --muted: #637268;
   --accent: #2f7d5b;
-  --muted: #61707a;
+  --accent-strong: #236347;
+  --accent-soft: #e5f2ea;
+  --warn: #b7791f;
+  --warn-soft: #fdf3e2;
   --error: #b3261e;
+  --error-soft: #fbe9e7;
+  --protein: #3b6fd8;
+  --carbs: #d98e04;
+  --fat: #c2456b;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgb(16 24 20 / 6%), 0 2px 8px rgb(16 24 20 / 4%);
 }
 
 * {
@@ -22,65 +40,216 @@ body {
   margin: 0;
 }
 
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
 a {
   color: var(--accent);
 }
 
-button {
+/* --- Buttons ------------------------------------------------------------------------------ */
+button,
+.btn {
   font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   padding: 0.5rem 1rem;
-  border: none;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: var(--accent);
   color: white;
   cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled),
+.btn:hover {
+  background: var(--accent-strong);
 }
 
 button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
+button.secondary,
+.btn.secondary {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+button.secondary:hover:not(:disabled),
+.btn.secondary:hover {
+  background: var(--surface-2);
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--muted);
+  padding: 0.25rem 0.5rem;
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+button.danger {
+  background: var(--error);
+}
+
+button.small,
+.btn.small {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+/* --- Forms -------------------------------------------------------------------------------- */
 input,
-select {
+select,
+textarea {
   font: inherit;
   display: block;
   width: 100%;
   margin-top: 0.25rem;
-  padding: 0.5rem;
-  border: 1px solid #c9d1d6;
-  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #cdd5cf;
+  border-radius: 8px;
+  background: white;
+  color: var(--text);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+input[type='range'] {
+  padding: 0;
+  accent-color: var(--accent);
 }
 
 label {
   display: block;
   margin-bottom: 1rem;
+  font-weight: 500;
 }
 
+label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0 1rem;
+}
+
+.hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+/* --- Layout ------------------------------------------------------------------------------- */
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.5rem 1.5rem;
   align-items: center;
-  padding: 0.75rem 1.5rem;
-  background: white;
-  border-bottom: 1px solid #e3e8eb;
+  padding: 0.65rem 1.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  font-size: 0.95rem;
 }
 
 .topbar nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem;
   flex: 1;
 }
 
 .topbar nav a {
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
   text-decoration: none;
   color: var(--muted);
+  font-weight: 500;
+}
+
+.topbar nav a:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .topbar nav a.active {
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .account {
@@ -88,48 +257,142 @@ label {
   gap: 0.75rem;
   align-items: center;
   color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .page {
-  max-width: 960px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 1.5rem;
+  padding: 1.75rem 1.5rem;
 }
 
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.page-header h1 {
+  margin: 0;
+}
+
+.page-header p {
+  margin: 0.25rem 0 0;
+}
+
+.footer {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 2rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.row.between {
+  justify-content: space-between;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.grow {
+  flex: 1;
+}
+
+/* --- Cards -------------------------------------------------------------------------------- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.card.tight {
+  padding: 0.9rem 1rem;
+}
+
+.card h2 {
+  margin-bottom: 0.75rem;
+}
+
+.stat {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.stat .label {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.stat .value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat .unit {
+  font-size: 0.95rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* --- Auth pages --------------------------------------------------------------------------- */
 .auth-page {
   display: grid;
   place-items: center;
   min-height: 100vh;
   padding: 1rem;
+  background: linear-gradient(160deg, #e7f3ec 0%, var(--bg) 60%);
 }
 
-.card {
-  background: white;
-  border: 1px solid #e3e8eb;
-  border-radius: 10px;
-  padding: 1.5rem;
+.auth-page .card {
   width: 100%;
   max-width: 420px;
+  padding: 2rem;
 }
 
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 1rem;
+.auth-page .brand {
+  margin-bottom: 1.25rem;
 }
 
-.tiles a {
-  display: block;
-  padding: 1.25rem;
-  background: white;
-  border: 1px solid #e3e8eb;
-  border-radius: 10px;
-  text-decoration: none;
-  font-weight: 600;
+.auth-page button[type='submit'] {
+  width: 100%;
 }
 
+/* --- Small pieces ------------------------------------------------------------------------- */
 .muted {
   color: var(--muted);
+}
+
+.small {
+  font-size: 0.85rem;
 }
 
 .error {
@@ -138,19 +401,482 @@ label {
 
 .status {
   padding: 0.75rem 1rem;
-  background: #eef5f1;
+  background: var(--accent-soft);
+  border-radius: 8px;
+  color: var(--accent-strong);
+}
+
+.status.warn {
+  background: var(--warn-soft);
+  color: #7a4f10;
+}
+
+.status.error {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.chip.green {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-strong);
+}
+
+.chip-toggle {
+  cursor: pointer;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.9rem;
+  background: var(--surface);
+}
+
+.chip-toggle.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.macro {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.macro b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 0.3rem;
+}
+
+/* Progress bar */
+.bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #e8ece6;
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.bar.over > span {
+  background: var(--warn);
+}
+
+/* Tabs */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin-bottom: 1rem;
+  background: #e9eee7;
+  border-radius: 10px;
+  width: fit-content;
+}
+
+.tabs button {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 0.4rem 0.9rem;
+}
+
+.tabs button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 60%);
+}
+
+.tabs button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+/* Lists */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.list > li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.list > li:first-child {
+  border-top: none;
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+.clickable:hover {
+  background: var(--surface-2);
+}
+
+/* Dashboard tiles */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.75rem;
+}
+
+.tiles a {
+  display: block;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tiles a:hover {
+  border-color: var(--accent);
+}
+
+.tiles a span {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
+/* Food picker dropdown */
+.picker {
+  position: relative;
+}
+
+.picker-results {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(16 24 20 / 12%);
+}
+
+.picker-results li {
+  padding: 0.5rem 0.6rem;
   border-radius: 6px;
+  cursor: pointer;
+}
+
+.picker-results li:hover,
+.picker-results li.active {
+  background: var(--accent-soft);
+}
+
+.picker-results .name {
+  font-weight: 500;
+}
+
+/* Meal plan week */
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.week-days button {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.5rem 0.25rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+
+.week-days button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.week-days button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.week-days button .sub {
+  font-size: 0.75rem;
+  opacity: 0.8;
+  font-weight: 400;
+}
+
+.week-days button.today:not(.active) {
+  border-color: var(--accent);
+}
+
+.meal-card {
+  padding: 0;
+}
+
+.meal-head {
+  border-radius: var(--radius) var(--radius) 0 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.meal-head h3 {
+  margin: 0;
+}
+
+.meal-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.meal-items li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.meal-items li:first-child {
+  border-top: none;
+}
+
+.meal-items li.checked .food-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.meal-items .grams {
+  width: 80px;
+  margin: 0;
+  padding: 0.3rem 0.4rem;
+  text-align: right;
+}
+
+.meal-add {
+  border-radius: 0 0 var(--radius) var(--radius);
+  padding: 0.75rem 1rem;
+  border-top: 1px dashed var(--border);
+  background: #fcfdfb;
+}
+
+.check {
+  width: 22px !important;
+  height: 22px;
+  cursor: pointer;
+}
+
+/* Survey wizard */
+.steps {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.steps span {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: #dfe5dc;
+}
+
+.steps span.done {
+  background: var(--accent);
+}
+
+.importance {
+  display: grid;
+  grid-template-columns: 1fr 180px 2.5rem;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.importance:first-of-type {
+  border-top: none;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.choice {
+  display: block;
+  padding: 1rem;
+  margin: 0;
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.choice.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.choice input {
+  display: none;
+}
+
+.choice strong {
+  display: block;
+}
+
+/* Calendar */
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.35rem;
+}
+
+.calendar .dow {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.calendar .day {
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-2);
+  color: #b7c0b9;
+  border: 1px solid transparent;
+}
+
+.calendar .day.tracked {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.calendar .day.complete {
+  background: var(--accent);
+  color: white;
+}
+
+.calendar .day.today {
+  border-color: var(--text);
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(16 24 20 / 40%);
+}
+
+.modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+table.nutrients {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+table.nutrients td {
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--border);
+}
+
+table.nutrients td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .danger-zone {
-  margin-top: 1.5rem;
   border-color: #f0c8c5;
 }
 
-button.danger {
-  background: var(--error);
+.empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--muted);
 }
 
-.small {
-  font-size: 0.85rem;
+@media (width <= 700px) {
+  .page {
+    padding: 1.25rem 1rem;
+  }
+
+  .week-days button .sub {
+    display: none;
+  }
+
+  .meal-items li {
+    grid-template-columns: auto 1fr auto auto;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .meal-head {
+    flex-wrap: wrap;
+  }
+
+  .meal-items li .macro {
+    display: none;
+  }
+
+  .importance {
+    grid-template-columns: 1fr 120px 2rem;
+  }
 }

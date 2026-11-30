@@ -44,7 +44,7 @@ means it is written once and called from everywhere.
 ```
 backend/
   config/          settings.py (all from environment variables), urls.py
-  common/          shared code: week/timezone helpers, request timing, the 501 stub helper
+  common/          shared code: health rules, week/timezone helpers, request timing
   apps/
     accounts/      UC1 Register, UC2 Log In, settings          (implemented)
     onboarding/    UC3 Select Planning Mode, UC4 Dietary Survey
@@ -56,7 +56,8 @@ backend/
 frontend/src/
   api/             client.ts (fetch + CSRF), endpoints.ts (every endpoint), types.ts (JSON shapes)
   auth/            AuthContext (who is signed in), RequireAuth (protected pages)
-  components/      Layout (navigation), PagePlaceholder
+  components/      Layout (navigation), FoodPicker (food search), ui.tsx (shared pieces)
+  utils/           format.ts (units, dates in the user's timezone, nutrition math), health.ts
   pages/           one page per screen in the state diagram
 ```
 
@@ -70,26 +71,37 @@ Each Django app has the same files: `models.py`, `serializers.py` (request/respo
 | UC1 Register | `POST /api/auth/register/` | (Django auth) | **Working** |
 | UC2 Log In | `POST /api/auth/login/`, `POST /api/auth/logout/`, `GET/PATCH /api/auth/me/` | (Django auth) | **Working** |
 | Delete account (privacy) | `POST /api/auth/delete-account/` | (cascading delete) | **Working** |
-| UC3 Select Planning Mode | part of `POST /api/survey/` | `onboarding.services.submit_survey` | Stub |
-| UC4 Take Dietary Survey | `GET/POST /api/survey/` | `onboarding.services.submit_survey` | Stub |
-| UC5 Run Weekly Plan Update | none (scheduler) | `scheduling.services.run_weekly_update` | **Orchestration working**; calls stubs |
-| UC6 View Meal Plan | `GET /api/meal-plans/week/?week_start=` | `mealplans.services.daily_totals` | Stub |
-| UC7 Edit Meal Plan | `PUT /api/meal-plans/{id}/`, `POST /api/meal-plans/{id}/apply-preset/`, `POST /api/meals/{id}/insert-recipe/`, `GET/POST /api/weekly-presets/` | `mealplans.services.update_plan`, `apply_weekly_preset`, `insert_recipe`, `save_weekly_preset` | Stub |
-| UC8 Save Custom Preset | `POST /api/foods/`, `PUT /api/foods/{id}/`, `DELETE /api/foods/{id}/` (archive), `POST /api/recipes/`, `PUT/DELETE /api/recipes/{id}/` | `foods.services.create_custom_food`, `update_custom_food`, `archive_custom_food`, `save_recipe`, `archive_recipe` | Stub |
-| Food Database | `GET /api/foods/?search=`, `GET /api/foods/{id}/` (with portions, ingredients, nutrients) | `foods.services.search_foods` | Stub (USDA import **working**) |
-| Recipe Database | `GET /api/recipes/?search=`, `GET /api/recipes/{id}/` | `foods.services.recipes_visible_to` | Stub |
+| UC3 Select Planning Mode | part of `POST /api/survey/` | `onboarding.services.submit_survey` | **Working** |
+| UC4 Take Dietary Survey | `GET/POST /api/survey/` | `onboarding.services.submit_survey` | **Working** |
+| UC5 Run Weekly Plan Update | none (scheduler) | `scheduling.services.run_weekly_update` | **Working** (`run_weekly_update --user EMAIL` runs it now, for demos) |
+| UC6 View Meal Plan | `GET /api/meal-plans/week/?week_start=` | `mealplans.services.daily_totals` | **Working** |
+| UC7 Edit Meal Plan | `PUT /api/meal-plans/{id}/`, `POST /api/meal-plans/{id}/apply-preset/`, `POST /api/meals/{id}/insert-recipe/`, `GET/POST /api/weekly-presets/` | `mealplans.services.update_plan`, `apply_weekly_preset`, `insert_recipe`, `save_weekly_preset` | **Working** |
+| UC8 Save Custom Preset | `POST /api/foods/`, `PUT /api/foods/{id}/`, `DELETE /api/foods/{id}/` (archive), `POST /api/recipes/`, `PUT/DELETE /api/recipes/{id}/` | `foods.services.create_custom_food`, `update_custom_food`, `archive_custom_food`, `save_recipe`, `archive_recipe` | **Working** |
+| Food Database | `GET /api/foods/?search=`, `GET /api/foods/{id}/` (with portions, ingredients, nutrients) | `foods.services.search_foods` | **Working** (USDA import too) |
+| Recipe Database | `GET /api/recipes/?search=`, `GET /api/recipes/{id}/` | `foods.services.recipes_visible_to` | **Working** |
 | Survey choices | `GET /api/allergens/`, `GET /api/dietary-restrictions/` | (reference lists) | **Working** |
-| UC9 Log Eaten Food | `POST /api/meal-items/{id}/check/` | `mealplans.services.set_item_checked` | Stub |
-| UC10 View Goals and Progress | `GET /api/goals/` | `progress.services.goals_page` | Stub |
-| UC11 View Progress Calendar | `GET /api/calendar/?start=&end=` | `progress.services.calendar` → `mealplans.services.completed_days` | Stub |
-| UC12 Update Goals | `PUT /api/goals/` | `progress.services.update_goals` | Stub |
-| UC13 Recalculate Progress | none (triggered) | `progress.services.recalculate` | Stub |
-| UC14 Record Body Weight | `GET/POST /api/weights/` | `progress.services.record_weight` | Stub |
+| UC9 Log Eaten Food | `POST /api/meal-items/{id}/check/` | `mealplans.services.set_item_checked` | **Working** |
+| UC10 View Goals and Progress | `GET /api/goals/` | `progress.services.goals_page` | **Working** |
+| UC11 View Progress Calendar | `GET /api/calendar/?start=&end=` | `progress.services.calendar` → `mealplans.services.completed_days` | **Working** |
+| UC12 Update Goals | `PUT /api/goals/` | `progress.services.update_goals` | **Working** |
+| UC13 Recalculate Progress | none (triggered) | `progress.services.recalculate` | **Working** |
+| UC14 Record Body Weight | `GET/POST /api/weights/` | `progress.services.record_weight` | **Working** |
 
-"Stub" means the URL, request format and response format are final, and the endpoint answers
-**501 Not Implemented** until someone builds it. The exact formats are in the live API docs at
-<http://localhost:8000/api/docs/> and in `frontend/src/api/types.ts`. Every service stub's
-docstring describes what it must do, taken from the design document.
+Every use case is implemented and tested (`pytest`). The exact request and response formats
+are in the live API docs at <http://localhost:8000/api/docs/> and in `frontend/src/api/types.ts`.
+
+**How the automatic plan is built** (`mealplans/generator.py`): one query loads the candidate
+foods (common everyday USDA foods, plus the user's own), minus anything matching their allergies,
+diets or avoided ingredients; the daily calorie target (maintenance estimate +/- the weight goal,
+never below the calorie floor) is split across the user's meals; each meal is filled with a
+protein, a starch and a vegetable (or fruit/snack), favoring favorite and available foods and
+varying foods more when "trying new foods" matters; portions are sized in grams to hit each
+meal's calories. It is seeded by user and week, so it is reproducible, and runs in about 0.1 s.
+
+**Calorie estimate:** Mifflin-St Jeor resting energy x an activity factor (1.2 to 1.9), at the
+survey (UC4). Every Monday (UC5) it moves 25% of the way toward the maintenance observed from
+eaten calories and weight change (7,700 kcal per kg), by at most 150 kcal, and only with enough
+data (4+ logged days and two weigh-ins 3+ days apart).
 
 **Triggers (who calls UC13):** `set_item_checked` (UC9), `update_goals` (UC12), `record_weight`
 (UC14) and the weekly update (UC5) each finish by calling `progress.services.recalculate(user)`.

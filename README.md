@@ -63,6 +63,20 @@ To use the admin panel, create your own administrator account while the app is r
 docker compose exec backend python manage.py createsuperuser
 ```
 
+### Try it with demo data
+
+With the app running, in a second terminal (from the `soft_eng_project` folder): import the
+USDA foods once (section 5), then create the demo account, which has three weeks of history:
+```powershell
+docker compose exec backend python manage.py seed_demo
+```
+Log in at <http://localhost:5173> with the email and password it prints. Running it again resets
+the demo account. To show the weekly update (UC5) without waiting for Monday, prepare next
+week for the demo account now:
+```powershell
+docker compose exec backend python manage.py run_weekly_update --user demo@mealprep.test
+```
+
 ## 3. Daily workflow
 
 ```powershell
@@ -98,7 +112,7 @@ docker compose up --build --renew-anon-volumes
 | Auto-fix frontend formatting | `docker compose run --rm --no-deps frontend npm run format` |
 | Make migrations after changing models | `docker compose run --rm backend python manage.py makemigrations` |
 | Django shell | `docker compose exec backend python manage.py shell` |
-| Run the weekly update now (UC5) | `docker compose exec backend python manage.py run_weekly_update` |
+| Run the weekly update now (UC5) | `docker compose exec backend python manage.py run_weekly_update` (only users in their Monday window; add `--user EMAIL` to run it for one user now) |
 | See logs of one service | `docker compose logs -f backend` (or `frontend`, `db`, `scheduler`) |
 
 Docker Desktop keeps running in the background after you stop the app; quit it from its tray

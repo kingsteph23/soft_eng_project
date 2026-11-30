@@ -30,12 +30,12 @@ Each owner builds full features: the backend endpoint and service, and the front
    docstring of its service function.
 2. Write the logic in the service function in `services.py`.
 3. Make the controller in `views.py` call it: validate with the serializer, call the service,
-   return the serializer's output. Remove the `return not_implemented(...)` line.
-4. Remove the endpoint from `STUBBED_ENDPOINTS` in your app's `tests/test_endpoints.py`
-   (e.g. `backend/apps/mealplans/tests/test_endpoints.py`) and write real tests in that folder.
-5. Replace the placeholder in your page's own file (e.g. `frontend/src/pages/MealPlanPage.tsx`;
-   one page per file), using the functions in `frontend/src/api/endpoints.ts`. Put pieces used
-   only by your page in `frontend/src/components/<page-name>/`.
+   return the serializer's output. New endpoints can start with `return not_implemented(...)`
+   (`common/stubs.py`) until they are built.
+4. Write tests in the app's `tests/` folder (see `test_*_flow.py` for API-level examples).
+5. Build the page in its own file (e.g. `frontend/src/pages/MealPlanPage.tsx`; one page per
+   file), using the functions in `frontend/src/api/endpoints.ts`. Shared pieces are in
+   `frontend/src/components/` (`ui.tsx`, `FoodPicker.tsx`); styles in `frontend/src/index.css`.
 6. Run the checks (see the README, section 4), then open a pull request.
 
 ## Changing the API contract

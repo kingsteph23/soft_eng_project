@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 
 import { useAuth } from '../auth/AuthContext';
+import { Brand } from '../components/Layout';
 import { MINIMUM_AGE, NOT_MEDICAL_ADVICE, latestAdultBirthDate } from '../utils/health';
 
 function AuthForm({ mode }: { mode: 'login' | 'register' }) {
@@ -39,6 +40,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   return (
     <main className="auth-page">
       <form className="card" onSubmit={handleSubmit}>
+        <Brand />
         <h1>{isLogin ? 'Log in' : 'Create an account'}</h1>
         <label>
           Email

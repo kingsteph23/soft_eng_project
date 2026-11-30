@@ -67,6 +67,10 @@ export interface SurveyResponse {
   available_foods: number[];
   meal_structure: MealSlot[];
   planning_mode: PlanningMode;
+  /** Creates the weight-change goal (not stored on the survey). Health rules apply. */
+  weight_direction?: 'lose' | 'maintain' | 'gain';
+  /** kg per week for lose/gain; weight loss is capped at 0.9 kg (2 lb) per week. */
+  weekly_rate_kg?: string | null;
 }
 
 /** A household measure, e.g. "1 cup, chopped" = 160 g. */
@@ -134,6 +138,8 @@ export interface Recipe {
   servings: number;
   prep_time_minutes: number | null;
   ingredients: RecipeIngredient[];
+  /** Computed by the backend from the ingredients. */
+  nutrition?: { total: Macros; per_serving: Macros };
   is_shared?: boolean;
   is_archived?: boolean;
   created_at?: string;
@@ -161,6 +167,13 @@ export interface Meal {
   meal_type: MealType;
   name: string;
   items: MealItem[];
+}
+
+export interface Macros {
+  calories_kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
 }
 
 export interface NutritionTotals {
