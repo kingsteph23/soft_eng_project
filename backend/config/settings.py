@@ -177,6 +177,22 @@ SPECTACULAR_SETTINGS = {
 # --- Non-functional requirement: every user action under 4 seconds -----------------------------
 SLOW_REQUEST_MS = int(env("SLOW_REQUEST_MS", "1000"))
 
+# --- Email (password reset) ------------------------------------------------------------------
+# Development: emails are printed in the backend log (docker compose logs backend), so nothing
+# is really sent and no email account is needed. Production: set EMAIL_BACKEND to
+# django.core.mail.backends.smtp.EmailBackend and the EMAIL_* values (e.g. Amazon SES SMTP).
+EMAIL_BACKEND = env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "Meal Prep <no-reply@mealprep.local>")
+# Where the app's pages live, for links in emails (the React app, not the API).
+FRONTEND_URL = env("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+# Password reset links expire after this many seconds (Django's default is 3 days).
+PASSWORD_RESET_TIMEOUT = int(env("PASSWORD_RESET_TIMEOUT", str(60 * 60 * 2)))
+
 # --- Logging: to the console, which Docker collects (docker compose logs) -----------------------
 LOGGING = {
     "version": 1,

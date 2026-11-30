@@ -46,17 +46,21 @@ backend/
   config/          settings.py (all from environment variables), urls.py
   common/          shared code: health rules, week/timezone helpers, request timing
   apps/
-    accounts/      UC1 Register, UC2 Log In, settings          (implemented)
-    onboarding/    UC3 Select Planning Mode, UC4 Dietary Survey
-    foods/         food database (USDA), UC8 Save Custom Preset; import_fdc command (implemented)
-    mealplans/     UC6 View, UC7 Edit, UC9 Log Eaten Food, plan generation
-    progress/      UC10, UC11, UC12, UC13 Recalculate Progress, UC14 Record Body Weight
-    scheduling/    UC5 Run Weekly Plan Update (orchestration implemented)
+    accounts/      UC1 Register, UC2 Log In, settings, password and email changes, password
+                   reset, delete account; seed_demo command (demo data, development only)
+    onboarding/    UC3 Select Planning Mode, UC4 Dietary Survey, meal structure
+    foods/         food database (USDA), UC8 Save Custom Preset, recipes; import_fdc command;
+                   roles.py (what part of a meal each USDA category can be)
+    mealplans/     UC6 View, UC7 Edit, UC9 Log Eaten Food; generator.py (automatic plans)
+    progress/      UC10, UC11, UC12, UC13 Recalculate Progress, UC14 Record Body Weight,
+                   calorie estimates and targets, vitamin targets
+    scheduling/    UC5 Run Weekly Plan Update; run_weekly_update command
   scheduler/crontab   the hourly schedule
 frontend/src/
   api/             client.ts (fetch + CSRF), endpoints.ts (every endpoint), types.ts (JSON shapes)
   auth/            AuthContext (who is signed in), RequireAuth (protected pages)
-  components/      Layout (navigation), FoodPicker (food search), ui.tsx (shared pieces)
+  components/      Layout (navigation), FoodPicker (food search), FoodDetails,
+                   MealStructureEditor, ui.tsx (shared pieces)
   utils/           format.ts (units, dates in the user's timezone, nutrition math), health.ts
   pages/           one page per screen in the state diagram
 ```
@@ -70,18 +74,22 @@ Each Django app has the same files: `models.py`, `serializers.py` (request/respo
 |---|---|---|---|
 | UC1 Register | `POST /api/auth/register/` | (Django auth) | **Working** |
 | UC2 Log In | `POST /api/auth/login/`, `POST /api/auth/logout/`, `GET/PATCH /api/auth/me/` | (Django auth) | **Working** |
+| Change password / email (Settings) | `POST /api/auth/change-password/`, `POST /api/auth/change-email/` | `accounts.services.change_password`, `change_email` | **Working** |
+| Forgot password | `POST /api/auth/password-reset/`, `POST /api/auth/password-reset/confirm/` | `accounts.services.send_password_reset`, `reset_password` | **Working** |
 | Delete account (privacy) | `POST /api/auth/delete-account/` | (cascading delete) | **Working** |
 | UC3 Select Planning Mode | part of `POST /api/survey/` | `onboarding.services.submit_survey` | **Working** |
 | UC4 Take Dietary Survey | `GET/POST /api/survey/` | `onboarding.services.submit_survey` | **Working** |
+| UC4 meal structure (also in Settings) | `GET/PUT /api/survey/meal-structure/` | `onboarding.services.save_meal_structure` | **Working** |
 | UC5 Run Weekly Plan Update | none (scheduler) | `scheduling.services.run_weekly_update` | **Working** (`run_weekly_update --user EMAIL` runs it now, for demos) |
 | UC6 View Meal Plan | `GET /api/meal-plans/week/?week_start=` | `mealplans.services.daily_totals` | **Working** |
 | UC7 Edit Meal Plan | `PUT /api/meal-plans/{id}/`, `POST /api/meal-plans/{id}/apply-preset/`, `POST /api/meals/{id}/insert-recipe/`, `GET/POST /api/weekly-presets/` | `mealplans.services.update_plan`, `apply_weekly_preset`, `insert_recipe`, `save_weekly_preset` | **Working** |
+| New Plan (state diagram) | `POST /api/meal-plans/{id}/generate/` | `mealplans.services.generate_week` | **Working** |
 | UC8 Save Custom Preset | `POST /api/foods/`, `PUT /api/foods/{id}/`, `DELETE /api/foods/{id}/` (archive), `POST /api/recipes/`, `PUT/DELETE /api/recipes/{id}/` | `foods.services.create_custom_food`, `update_custom_food`, `archive_custom_food`, `save_recipe`, `archive_recipe` | **Working** |
 | Food Database | `GET /api/foods/?search=`, `GET /api/foods/{id}/` (with portions, ingredients, nutrients) | `foods.services.search_foods` | **Working** (USDA import too) |
 | Recipe Database | `GET /api/recipes/?search=`, `GET /api/recipes/{id}/` | `foods.services.recipes_visible_to` | **Working** |
 | Survey choices | `GET /api/allergens/`, `GET /api/dietary-restrictions/` | (reference lists) | **Working** |
 | UC9 Log Eaten Food | `POST /api/meal-items/{id}/check/` | `mealplans.services.set_item_checked` | **Working** |
-| UC10 View Goals and Progress | `GET /api/goals/` | `progress.services.goals_page` | **Working** |
+| UC10 View Goals and Progress | `GET /api/goals/` (includes each vitamin and mineral, and the target limits) | `progress.services.goals_page`, `vitamin_breakdown` | **Working** |
 | UC11 View Progress Calendar | `GET /api/calendar/?start=&end=` | `progress.services.calendar` → `mealplans.services.completed_days` | **Working** |
 | UC12 Update Goals | `PUT /api/goals/` | `progress.services.update_goals` | **Working** |
 | UC13 Recalculate Progress | none (triggered) | `progress.services.recalculate` | **Working** |
@@ -172,16 +180,16 @@ erDiagram
 | Table | Shared or private | Holds |
 |---|---|---|
 | `User` | private | email (unique login), optional `display_name` (not unique), `date_of_birth` (18+, set at registration), timezone, unit display preference, planning mode, `last_processed_week`. Password stored as an Argon2id hash (see section 6). |
-| `SurveyResponse` | private | one row per survey taken (UC4): goal importances, sex, height, weight, activity level, pregnant or breastfeeding, links to allergens, diets and foods, meal structure, planning mode. Age is computed from the date of birth. |
-| `Food` | **both** | USDA foods (`source=usda`, never an owner) and custom foods (`source=custom`, `owner`, optional `brand`). The 7 main values per 100 g as columns. `usda_code`, `is_archived`, `previous_version` |
+| `SurveyResponse` | private | one row per survey taken (UC4): goal importances, sex, height, weight, activity level, pregnant or breastfeeding, links to allergens, diets and foods, meal structure (meals, calorie and macro ranges, food groups with min-max counts), planning mode. Age is computed from the date of birth. |
+| `Food` | **both** | USDA foods (`source=usda`, never an owner) and custom foods (`source=custom`, `owner`, optional `brand`). The 7 main values per 100 g as columns. `usda_code`, `is_archived`, `previous_version`, `exclude_from_plans` (admins) |
 | `FoodNutrient`, `Nutrient` | shared | 18 tracked vitamins, minerals, saturated fat and cholesterol, per 100 g |
 | `FoodPortion` | both | household measures ("1 cup, chopped" = 125 g): from USDA, or defined for a custom food |
 | `FoodIngredient` | shared | ingredients of USDA mixed dishes (FNDDS) with gram weights, linked by USDA code |
 | `Recipe`, `RecipeIngredient` | **both** | the Recipe Database: shared recipes (`is_shared`, admin-written) and users' private recipes (UC8); instructions, servings, prep time |
 | `Allergen`, `DietaryRestriction` | shared | the survey's fixed choices (9 major US allergens, 7 diets) |
 | `MealPlan`, `Meal`, `MealItem` | private | weeks and weekly presets; meals with a type; items in grams, the portion picked, the recipe copied from, and `checked_at` (UC9) |
-| `Goal`, `GoalProgress` | private | goals and their history (weight goals also have a direction and a weekly rate); one progress row per goal per day (UC13) |
-| `NutrientTarget` | shared | daily targets (RDA/AI) and upper limits (UL) per vitamin/mineral, by sex, age range and life stage, from the NIH ODS fact sheets (entered by admins) |
+| `Goal`, `GoalProgress` | private | goals and their history (weight goals also have a direction and a weekly rate; daily calorie and protein goals can hold the user's own target, `is_custom_target`); one progress row per goal per day (UC13) |
+| `NutrientTarget` | shared | daily targets (RDA/AI) per vitamin/mineral, by sex, age range and life stage, from the NIH ODS fact sheets (154 rows, loaded by migration `progress/0004`; editable by admins). An `upper_limit` column exists but is left empty on purpose: most upper limits apply to supplements, not food |
 | `WeightEntry`, `MaintenanceEstimate` | private | weight history; weekly calorie estimates |
 | `GoalBenefit` | shared | the "why this goal matters" texts shown on the goals page (UC10) |
 
@@ -229,8 +237,8 @@ joins, and about 18 nutrient rows per food instead of about 110.
 - **Deleting an account** removes everything the user owns (`POST /api/auth/delete-account/`).
   Foods used in plans cannot be deleted on their own (`RESTRICT`); they are archived instead.
 - **Allergen and diet filtering is best effort:** generic USDA foods have no allergen data, so
-  the plan generator matches keywords (maintained by admins) against food names and categories.
-  The app must tell users to check ingredients themselves.
+  the plan generator matches keywords (maintained by admins) against each food's name,
+  category and ingredient list. The app must tell users to check ingredients themselves.
 - All measurements are stored **metric** (kg, cm, g); `unit_system` only changes the display.
 - Every table is editable by administrators in the Django admin panel.
 
@@ -263,8 +271,15 @@ joins, and about 18 nutrient rows per food instead of about 110.
   on the next login. Email is the unique login; users must be 18+ (date of birth).
 - In production: HTTPS with secure cookies, MySQL never reachable from the internet, and the
   server's disk (database and backups) encrypted with AWS EBS encryption (see DEPLOY.md).
-  Register/login are rate-limited to 20 requests per minute per client.
-- Every endpoint requires login except register, login, csrf and health.
+- **Account changes:** changing the password or email needs the current password; changing the
+  password keeps this session signed in and signs out the user's other sessions.
+- **Forgot password:** a one-time link is emailed (Django's signed tokens; it expires after
+  2 hours, works once, and stops working if the password changes). The answer is the same
+  whether or not the email has an account, so the form cannot reveal who uses the app. In
+  development the email is printed in the backend log; in production it is sent through the
+  SMTP service set in `.env.prod` (for example Amazon SES).
+- Every endpoint requires login except register, login, password reset, csrf and health.
+  Register, login and all password and account endpoints are rate-limited (20 per minute).
 - **Administrators** use the Django admin panel. Its address comes from `DJANGO_ADMIN_URL`;
   production uses a hard-to-guess path. Admins can see users' data but never their passwords.
 - Secrets live only in `.env` / `.env.prod`, which git ignores.
@@ -285,7 +300,8 @@ them; the frontend only explains them. Change a value only with a new source.
 | Recommended calorie change (UC12) | a **250 or 500 kcal/day** deficit or surplus as the starting suggestion | team decision (500 kcal/day is about 1 lb a week) | `progress.services.calorie_target()` |
 | A user's own calorie target | at least the calorie floor and no deficit beyond **990 kcal/day** (= 0.9 kg/week); no deficit at all when weight loss is not allowed; at most +1,000 kcal | the rules above | `health.calorie_target_limits()`, UC12 |
 | A user's own protein target | **0.8-3.1 g/kg/day** | RDA; ISSN (2.3-3.1 g/kg of lean mass during a deficit) | `health.protein_target_limits()`, UC12 |
-| Vitamin and mineral targets | 16 nutrients, by sex and age (18, 19-30/50, 51-70, 71+), pregnancy and lactation; the higher value when the survey cannot tell which applies | [NIH ODS fact sheets](https://ods.od.nih.gov/factsheets/list-VitaminsMinerals/) (RDA or AI tables) | `NutrientTarget` rows (migration `progress/0004`); upper limits not entered yet |
+| Vitamin and mineral targets | 16 nutrients, by sex and age (18, 19-30/50, 51-70, 71+), pregnancy and lactation; the higher value when the survey cannot tell which applies | [NIH ODS fact sheets](https://ods.od.nih.gov/factsheets/list-VitaminsMinerals/) (RDA or AI tables) | `NutrientTarget` rows (migration `progress/0004`); upper limits not shown on purpose (they mostly apply to supplements) |
+| Balanced meals | prefer fat **20-35%**, carbs **45-65%**, protein **10-35%** of calories | Acceptable Macronutrient Distribution Ranges (National Academies; [Dietary Guidelines](https://www.dietaryguidelines.gov/)) | plan generator score (a preference, never a rule; a user's own macro ranges come first) |
 | Disclaimers | "not medical advice" on every page; allergen filtering is best effort | | frontend footer and registration page; survey and food pages |
 
 ## 8. Non-functional requirement: every action within 4 seconds
@@ -297,8 +313,9 @@ request to response, once the app has loaded.*
   request over `SLOW_REQUEST_MS` (default 1000 ms) is logged as a warning: watch
   `docker compose logs backend` for `Slow request`.
 - Food data is local (imported), so no request ever waits on USDA's servers.
-- Plan generation (`mealplans.services.generate_week`) runs inside UC4's request, so it must use
-  a bounded algorithm (e.g. greedy selection from a pre-filtered candidate list).
+- Plan generation (`mealplans.services.generate_week`) runs inside UC4's request, so it uses a
+  bounded algorithm: one query for the candidate foods, about 30 scored candidates per meal.
+  Measured: about 0.17 s for a whole week.
 - The weekly update runs in the background and is not part of this requirement.
 - Measured on the production setup: a health check takes about 4 ms; all five containers together
   use about 390 MB of memory at idle.
@@ -329,7 +346,15 @@ document.
 
 - **Administrator** role (Django admin panel): a new actor; manages users, foods, shared recipes,
   allergen and diet keywords, and goal-benefit texts.
-- **Settings** screen (from the state diagram): display name, timezone, units, delete account.
+- **Settings** screen (from the state diagram): display name, timezone, units, meal structure,
+  change password, change email, delete account.
+- **Forgot password:** a reset link by email (see section 6).
+- **Meal structure groups (UC4):** each meal lists food groups with a min-max count (e.g. lunch =
+  1-2 main dishes + 1-2 sides), editable any time in Settings, and automatic plans follow it.
+- **Own calorie and protein targets (UC12):** the app recommends a 250-500 kcal change; users may
+  set their own target within the health limits (section 7).
+- **Vitamin breakdown (UC10):** each of the 16 vitamins and minerals eaten today against its
+  target, next to the combined percentage.
 - **User:** optional `display_name` (the class diagram's username; not unique). The class
   diagram's phone `number` is left out on purpose: no use case needs it. Login is by email.
 - **Delete account:** users can delete their account and all their data (health-data privacy).
@@ -345,4 +370,4 @@ document.
 - **Meal:** a meal type (breakfast, lunch, dinner, snack) next to its name.
 - **Weekly presets:** UC7 mentions inserting "a saved weekly plan", so they can be saved and listed.
 - The state diagram's **Create Goals** has no matching use case: goals are created by the survey
-  (UC4) and changed by UC12.
+  (UC4), and the Goals page's "Create or update goals" (UC12) adds, changes or removes them.

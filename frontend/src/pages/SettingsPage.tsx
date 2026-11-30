@@ -87,6 +87,8 @@ export function SettingsPage() {
         {message && <p className="status">{message}</p>}
       </form>
 
+      <AccountSecurity />
+
       {user?.has_completed_survey && <MealStructureCard />}
 
       <form className="card danger-zone" onSubmit={handleDelete}>
@@ -189,6 +191,118 @@ function MealStructureCard() {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Change password and change email: both need the current password. */
+function AccountSecurity() {
+  const { user, refresh } = useAuth();
+  const [pw, setPw] = useState({ current: '', next: '', repeat: '' });
+  const [pwMessage, setPwMessage] = useState<string | null>(null);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [email, setEmail] = useState({ next: '', password: '' });
+  const [emailMessage, setEmailMessage] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  async function changePassword(event: FormEvent) {
+    event.preventDefault();
+    setPwMessage(null);
+    if (pw.next !== pw.repeat) {
+      setPwError('The two new passwords are different.');
+      return;
+    }
+    try {
+      await authApi.changePassword(pw.current, pw.next);
+      setPw({ current: '', next: '', repeat: '' });
+      setPwError(null);
+      setPwMessage('Password changed. Other devices signed in to your account were signed out.');
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Could not change the password.');
+    }
+  }
+
+  async function changeEmail(event: FormEvent) {
+    event.preventDefault();
+    setEmailMessage(null);
+    try {
+      await authApi.changeEmail(email.password, email.next);
+      await refresh();
+      setEmail({ next: '', password: '' });
+      setEmailError(null);
+      setEmailMessage('Email changed. Use the new email the next time you log in.');
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : 'Could not change the email.');
+    }
+  }
+
+  return (
+    <div className="grid-2" style={{ marginTop: '1rem' }}>
+      <form className="card" onSubmit={changePassword}>
+        <h2>Change password</h2>
+        <label>
+          Current password
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={pw.current}
+            onChange={(e) => setPw({ ...pw, current: e.target.value })}
+          />
+        </label>
+        <label>
+          New password
+          <input
+            type="password"
+            autoComplete="new-password"
+            required
+            value={pw.next}
+            onChange={(e) => setPw({ ...pw, next: e.target.value })}
+          />
+          <span className="hint">At least 8 characters, not a common password.</span>
+        </label>
+        <label>
+          Repeat the new password
+          <input
+            type="password"
+            autoComplete="new-password"
+            required
+            value={pw.repeat}
+            onChange={(e) => setPw({ ...pw, repeat: e.target.value })}
+          />
+        </label>
+        <ErrorMessage error={pwError} />
+        {pwMessage && <p className="status">{pwMessage}</p>}
+        <button type="submit">Change password</button>
+      </form>
+
+      <form className="card" onSubmit={changeEmail}>
+        <h2>Change email</h2>
+        <p className="muted small">Now: {user?.email}. Your email is how you log in.</p>
+        <label>
+          New email
+          <input
+            type="email"
+            autoComplete="email"
+            required
+            value={email.next}
+            onChange={(e) => setEmail({ ...email, next: e.target.value })}
+          />
+        </label>
+        <label>
+          Current password
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={email.password}
+            onChange={(e) => setEmail({ ...email, password: e.target.value })}
+          />
+        </label>
+        <ErrorMessage error={emailError} />
+        {emailMessage && <p className="status">{emailMessage}</p>}
+        <button type="submit">Change email</button>
+      </form>
     </div>
   );
 }

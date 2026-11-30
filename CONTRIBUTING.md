@@ -24,10 +24,11 @@ Work is split by Django app, so people rarely edit the same files:
 
 Each owner builds full features: the backend endpoint and service, and the frontend page.
 
-## Building a use case (the usual steps)
+## Adding or changing a feature (the usual steps)
 
-1. Read the use case row in [ARCHITECTURE.md](ARCHITECTURE.md#3-use-cases--code) and the
-   docstring of its service function.
+1. Every use case is already built: find its row in
+   [ARCHITECTURE.md](ARCHITECTURE.md#3-use-cases--code) and read the docstring of its service
+   function. For a new feature, add a row there.
 2. Write the logic in the service function in `services.py`.
 3. Make the controller in `views.py` call it: validate with the serializer, call the service,
    return the serializer's output. New endpoints can start with `return not_implemented(...)`

@@ -53,7 +53,9 @@ One EC2 server runs everything with `docker-compose.prod.yml`:
    cp .env.prod.example .env.prod && nano .env.prod
    ```
    Generate each secret with `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
-   `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` use the server's public IP (or domain).
+   `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` and `FRONTEND_URL` use the server's
+   public IP (or domain). For "Forgot password?" emails, fill in the email settings (see
+   "Email" below); until then reset emails are only written to the backend log.
 6. **Start:**
    ```bash
    docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
@@ -62,13 +64,25 @@ One EC2 server runs everything with `docker-compose.prod.yml`:
 7. **Admin account and food data:**
    ```bash
    docker compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
-   mkdir -p data/fdc   # copy the USDA .zip files here (scp from your laptop), then:
-   docker compose -f docker-compose.prod.yml exec backend python manage.py import_fdc /data/fdc/<file>.zip
+   mkdir -p data/fdc   # copy the two USDA .zip files here (scp from your laptop), then:
+   docker compose -f docker-compose.prod.yml exec backend python manage.py import_fdc /data/fdc/FoodData_Central_sr_legacy_food_csv_2018-04.zip
+   docker compose -f docker-compose.prod.yml exec backend python manage.py import_fdc /data/fdc/FoodData_Central_survey_food_csv_2024-10-31.zip
    ```
 8. Open `http://<server-public-ip>`. The admin panel is at `http://<server-public-ip>/<DJANGO_ADMIN_URL>`.
 
+Do **not** run `seed_demo` on the server: its demo password is public (it refuses to run when
+`DJANGO_DEBUG=false`).
+
+**Email** (password reset): any SMTP service works. Amazon SES is the usual choice on AWS: verify
+a sender address or domain in SES, create SMTP credentials, then in `.env.prod` set
+`EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`, `EMAIL_HOST` (e.g.
+`email-smtp.us-east-1.amazonaws.com`), `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` and
+`DEFAULT_FROM_EMAIL`. SES charges per email (check current prices first) and starts in a
+"sandbox" that only sends to verified addresses until AWS approves production access.
+
 **HTTPS** needs a domain name; add it later (e.g. Certbot for Nginx), then set
-`DJANGO_SECURE_COOKIES=true` and use `https://` in `DJANGO_CSRF_TRUSTED_ORIGINS`.
+`DJANGO_SECURE_COOKIES=true` and use `https://` in `DJANGO_CSRF_TRUSTED_ORIGINS` and
+`FRONTEND_URL`.
 
 ## Updating after new merges to main
 

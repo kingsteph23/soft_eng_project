@@ -3,6 +3,12 @@
 CMPT 456 Software Engineering project: a web app where users plan meals, log what they eat,
 and track progress toward their goals.
 
+**What it does:** an 18+ dietary survey sets your goals and estimates your calories; the app
+builds a weekly meal plan from about 13,000 USDA foods (or you plan it yourself), following your
+own meal structure, allergies and diet; you check off what you eat; goals, body weight, every
+vitamin and mineral, and a progress calendar show how you are doing. Health rules (calorie
+floor, safe weight-loss rate, no weight loss when underweight or pregnant) are built in.
+
 **Stack:** React + TypeScript (Vite) · Django + Django REST Framework · MySQL 8.4 ·
 USDA FoodData Central · Docker · AWS EC2 (deployment)
 
@@ -70,13 +76,22 @@ USDA foods once (section 5), then create the demo account, which has three weeks
 ```powershell
 docker compose exec backend python manage.py seed_demo
 ```
-Log in at <http://localhost:5173> with the email and password it prints. Running it again resets
-the demo account. It only runs in development: the demo password is public, so it refuses
-to run on a production server. To show the weekly update (UC5) without waiting for Monday, prepare next
-week for the demo account now:
+Log in at <http://localhost:5173> with the email and password it prints. Running it again
+resets the demo account. It only runs in development: the demo password is public, so it
+refuses to run on a production server. To show the weekly update (UC5) without waiting for
+Monday, prepare next week for the demo account now:
 ```powershell
 docker compose exec backend python manage.py run_weekly_update --user demo@mealprep.test
 ```
+
+### Password reset emails (development)
+
+"Forgot your password?" sends a reset link by email. In development nothing is really sent: the
+email, with its link, is printed in the backend log. To see it:
+```powershell
+docker compose logs backend --tail 30
+```
+On a server, set the email settings in `.env.prod` (see DEPLOY.md).
 
 ## 3. Daily workflow
 
@@ -123,8 +138,10 @@ icon to free memory.
 ## 5. USDA food data
 
 The food database is USDA FoodData Central (public domain), imported into MySQL so the app never
-calls USDA's servers during a request. Download the **CSV** versions of **SR Legacy** (about 6 MB, 7,800 basic foods) and **FNDDS /
-Survey Foods** (about 3 MB, 5,400 dishes with ingredient lists) from
+calls USDA's servers during a request. Download the **CSV** versions of **SR Legacy** (about 6 MB, 7,800 basic foods)
+and **FNDDS /
+Survey Foods** (about 3 MB, 5,400 dishes with ingredient lists; automatic plans are built
+mostly from these) from
 <https://fdc.nal.usda.gov/download-datasets>, put the .zip files in `data/fdc/` (not uploaded to
 GitHub), then import SR Legacy **first** (FNDDS ingredient lists point to its foods). Each
 import takes a few seconds:
@@ -145,12 +162,11 @@ Running it again is safe: foods and portions are updated in place, not duplicate
 |---|---|
 | `docker: command not found` / "cannot connect to the Docker daemon" | Open Docker Desktop and wait for "Engine running". |
 | A port is already in use (5173, 8000, 3307) | Another program uses it. Stop it, or change `DB_HOST_PORT` in `.env` for 3307. |
-| Errors mentioning `
-` or `^M` in a script | A file got Windows line endings. Run `git add --renormalize .` or re-clone; `.gitattributes` prevents this for new clones. |
+| Errors mentioning `\r` or `^M` in a script | A file got Windows line endings. Run `git add --renormalize .` or re-clone; `.gitattributes` prevents this for new clones. |
 | Backend says "Can't connect to server on 'db'" | The database is still starting. Wait a few seconds; `docker compose ps` shows `healthy` when ready. |
 | Frontend shows errors about missing packages after a pull | `docker compose up --build --renew-anon-volumes` |
 | Everything is weird | `docker compose down -v`, then `docker compose up --build` (this deletes your local database). |
 
 **Note on OneDrive:** keep the repository in a folder that OneDrive does not sync (for example
-`C:\dev\soft_eng_project`). Syncing thousands of small files (`node_modules`, `.venv`) slows
+`C:\dev\soft_eng_project`). Syncing thousands of small files (such as `node_modules`) slows
 the computer and can lock files while Docker uses them.

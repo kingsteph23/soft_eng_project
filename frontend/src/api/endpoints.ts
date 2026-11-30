@@ -39,6 +39,22 @@ export const authApi = {
   me: () => api<User>('GET', '/auth/me/'),
   /** Deletes the account and ALL of the user's data. Cannot be undone. */
   deleteAccount: (password: string) => api<null>('POST', '/auth/delete-account/', { password }),
+  /** Needs the current password; you stay signed in. */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api<null>('POST', '/auth/change-password/', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  /** Needs the current password. */
+  changeEmail: (currentPassword: string, newEmail: string) =>
+    api<User>('POST', '/auth/change-email/', {
+      current_password: currentPassword,
+      new_email: newEmail,
+    }),
+  /** Emails a reset link (the answer is the same whether or not the email has an account). */
+  requestPasswordReset: (email: string) => api<null>('POST', '/auth/password-reset/', { email }),
+  confirmPasswordReset: (uid: string, token: string, newPassword: string) =>
+    api<null>('POST', '/auth/password-reset/confirm/', { uid, token, new_password: newPassword }),
   updateMe: (changes: Partial<Pick<User, 'display_name' | 'timezone' | 'unit_system'>>) =>
     api<User>('PATCH', '/auth/me/', changes),
 };
