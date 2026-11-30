@@ -168,3 +168,36 @@ def test_goals_page_lists_each_vitamin_lowest_first(auth_client, user, goals):
     assert c["eaten"] == "53.20" and c["target"] == "90.00" and c["percent"] == "59.11"
     percents = [float(v["percent"]) for v in vitamins]
     assert percents == sorted(percents)  # lowest first
+
+
+def test_history_shows_calories_protein_and_vitamin_averages(auth_client, user, goals):
+    from apps.foods.models import Food, FoodNutrient, Nutrient
+    from apps.mealplans.models import Meal, MealItem, MealPlan
+    from apps.onboarding.models import SurveyResponse
+
+    SurveyResponse.objects.create(
+        user=user,
+        sex="male",
+        height_cm=180,
+        weight_kg=80,
+        activity_level="light",
+        planning_mode="manual",
+    )
+    vitamin_c = Nutrient.objects.create(usda_id=1162, name="Vitamin C", unit_name="MG")
+    orange = Food.objects.create(
+        source=Food.Source.USDA, name="Orange", calories_kcal=47, protein_g=1
+    )
+    FoodNutrient.objects.create(food=orange, nutrient=vitamin_c, amount=Decimal("53.2"))
+    today = local_today(user.timezone)
+    yesterday = today - timedelta(days=1)
+    for day in (today, yesterday):
+        plan, _ = MealPlan.objects.get_or_create(user=user, week_start=week_start_of(day))
+        meal = Meal.objects.create(plan=plan, day_of_week=day.weekday(), name="Snack")
+        MealItem.objects.create(meal=meal, food=orange, quantity_g=100, checked_at=timezone.now())
+
+    data = auth_client.get("/api/history/?days=7").json()
+    assert len(data["days"]) == 7 and data["logged_days"] == 1  # today counts once it is over
+    assert data["days"][-1]["calories_kcal"] == "47.0" and data["days"][0]["logged"] is False
+    c = next(v for v in data["vitamins"] if v["name"] == "Vitamin C")
+    assert c["average_eaten"] == "53.20" and c["days_below_half"] == 0
+    assert len(auth_client.get("/api/history/?days=30").json()["days"]) == 30

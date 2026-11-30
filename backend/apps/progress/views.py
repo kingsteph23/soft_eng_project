@@ -14,6 +14,7 @@ from .serializers import (
     CalendarSerializer,
     GoalSerializer,
     GoalsPageSerializer,
+    HistorySerializer,
     UpdateGoalsSerializer,
     WeightEntrySerializer,
 )
@@ -48,6 +49,17 @@ class GoalsView(APIView):
         except ValueError as error:  # health rules (common/health.py)
             raise ValidationError({"detail": str(error)}) from error
         return Response(GoalSerializer(goals, many=True).data)
+
+
+class HistoryView(APIView):
+    @extend_schema(
+        parameters=[OpenApiParameter("days", int, description="7 (default) or 30")],
+        responses=HistorySerializer,
+        summary="Goals over time: calories, protein, vitamins",
+    )
+    def get(self, request):
+        days = 30 if request.query_params.get("days") == "30" else 7
+        return Response(HistorySerializer(services.history(request.user, days)).data)
 
 
 class WeightEntryListView(APIView):

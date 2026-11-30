@@ -92,6 +92,34 @@ class GoalsPageSerializer(serializers.Serializer):
     vitamins = NutrientProgressSerializer(many=True)
 
 
+class HistoryDaySerializer(serializers.Serializer):
+    date = serializers.DateField()
+    logged = serializers.BooleanField(help_text="False when nothing was checked off that day.")
+    calories_kcal = serializers.DecimalField(max_digits=9, decimal_places=1)
+    protein_g = serializers.DecimalField(max_digits=9, decimal_places=1)
+    vitamins_percent = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+
+
+class NutrientAverageSerializer(serializers.Serializer):
+    nutrient_usda_id = serializers.IntegerField()
+    name = serializers.CharField()
+    unit = serializers.CharField()
+    target = serializers.DecimalField(max_digits=12, decimal_places=2)
+    average_eaten = serializers.DecimalField(max_digits=12, decimal_places=2)
+    average_percent = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    days_below_half = serializers.IntegerField()
+
+
+class HistorySerializer(serializers.Serializer):
+    """Goals over time: daily calories, protein and vitamins; each nutrient's average."""
+
+    days = HistoryDaySerializer(many=True)
+    logged_days = serializers.IntegerField()
+    calorie_target = serializers.IntegerField(allow_null=True)
+    protein_target = serializers.IntegerField(allow_null=True)
+    vitamins = NutrientAverageSerializer(many=True)
+
+
 class UpdateGoalsSerializer(serializers.Serializer):
     """UC12: the full new set of goals. Replaces the active goals (old ones are kept inactive)."""
 

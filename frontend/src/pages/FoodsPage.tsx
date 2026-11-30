@@ -4,8 +4,11 @@ import type { FormEvent } from 'react';
 
 import { foodsApi, recipesApi } from '../api/endpoints';
 import type { CustomFoodInput, Food, Recipe, RecipeIngredient } from '../api/types';
+import { AmountInput } from '../components/AmountInput';
 import { FoodDetails } from '../components/FoodDetails';
 import { FoodPicker } from '../components/FoodPicker';
+import { Stars, useRatings } from '../components/Ratings';
+import { isMeasure } from '../utils/portions';
 import { ErrorMessage, Loading, Macros, Modal, useLoad } from '../components/ui';
 import { itemMacros, num, round, shortName } from '../utils/format';
 
@@ -19,7 +22,7 @@ export function FoodsPage() {
         <div>
           <h1>Foods &amp; recipes</h1>
           <p className="muted">
-            About 7,800 foods from USDA FoodData Central, plus your own foods and recipes.
+            About 13,000 foods from USDA FoodData Central, plus your own foods and recipes.
           </p>
         </div>
       </div>
@@ -85,22 +88,41 @@ function FoodDatabase() {
       {count > 0 && (
         <p className="muted small" style={{ marginTop: '0.75rem' }}>
           {count} foods found{count > results.length ? `, showing the best ${results.length}` : ''}.
-          Values per 100 g.
+          Values per 100 g. USDA lists some foods more than once; their versions are shown together,
+          each with its own numbers.
         </p>
       )}
       <ul className="list">
-        {results.map((food) => (
+        {results.flatMap((food) => [
           <li key={food.id} className="clickable" onClick={() => setSelected(food.id)}>
             <div className="grow">
               <div title={food.name}>
                 {shortName(food.name, 5)}{' '}
                 {food.source === 'custom' && <span className="chip green">mine</span>}
+                {(food.other_versions?.length ?? 0) > 0 && (
+                  <span className="chip">{food.other_versions!.length + 1} versions</span>
+                )}
               </div>
               <span className="muted small">{food.category || food.brand}</span>
             </div>
             <Macros macros={itemMacros(food, 100)} />
-          </li>
-        ))}
+          </li>,
+          ...(food.other_versions ?? []).map((version) => (
+            <li
+              key={version.id}
+              className="clickable version-row"
+              onClick={() => setSelected(version.id)}
+            >
+              <div className="grow">
+                <div className="small" title={version.name}>
+                  another version: {shortName(version.name, 5)}
+                </div>
+                <span className="muted small">{version.category}</span>
+              </div>
+              <Macros macros={itemMacros(version, 100)} />
+            </li>
+          )),
+        ])}
       </ul>
       {query.trim().length >= 2 && count === 0 && <p className="empty">No foods found.</p>}
       {selected !== null && <FoodDetails id={selected} onClose={() => setSelected(null)} />}
@@ -250,6 +272,7 @@ function MyFoods() {
 
 function Recipes() {
   const { data: recipes, error, loading, reload } = useLoad(() => recipesApi.list(), []);
+  const ratings = useRatings();
   const [editing, setEditing] = useState<Recipe | null>(null);
   const [viewing, setViewing] = useState<Recipe | null>(null);
 
@@ -294,6 +317,13 @@ function Recipes() {
                 <span className="chip green">mine</span>
               )}
             </div>
+            {recipe.id !== undefined && (
+              <Stars
+                value={ratings.starsFor({ recipe_id: recipe.id })}
+                label={recipe.name}
+                onRate={(stars) => void ratings.rate({ recipe_id: recipe.id }, stars)}
+              />
+            )}
             <p className="muted small" style={{ margin: '0.35rem 0' }}>
               {recipe.servings} serving{recipe.servings === 1 ? '' : 's'}
               {recipe.prep_time_minutes ? ` · ${recipe.prep_time_minutes} min` : ''} ·{' '}
@@ -456,16 +486,14 @@ function RecipeEditor({
               <span className="grow" title={line.food?.name}>
                 {shortName(line.food?.name ?? '', 3)}
               </span>
-              <input
-                className="grams"
-                type="number"
-                min={1}
-                style={{ width: 90, margin: 0 }}
-                value={line.quantity_g}
-                aria-label="Grams"
-                onChange={(e) => setLine(i, { quantity_g: e.target.value })}
+              <AmountInput
+                grams={line.quantity_g}
+                portionId={line.portion_id}
+                portions={line.food_portions}
+                onChange={(grams, portionId) =>
+                  setLine(i, { quantity_g: grams, portion_id: portionId })
+                }
               />
-              <span className="muted small">g</span>
               <button
                 type="button"
                 className="ghost"
@@ -482,15 +510,25 @@ function RecipeEditor({
         <div style={{ margin: '0.75rem 0 1rem' }}>
           <FoodPicker
             placeholder="Add an ingredient…"
-            onPick={(food) =>
+            onPick={async (food) => {
+              // Start with one household measure (e.g. "1 cup") when the food has one.
+              const detail = await foodsApi.get(food.id).catch(() => null);
+              const measure = detail?.portions.find(isMeasure);
               setDraft((d) => ({
                 ...d,
                 ingredients: [
                   ...d.ingredients,
-                  { food, food_id: food.id, quantity_g: '100', position: d.ingredients.length },
+                  {
+                    food,
+                    food_id: food.id,
+                    food_portions: detail?.portions ?? [],
+                    quantity_g: measure ? String(measure.gram_weight) : '100',
+                    portion_id: measure?.id ?? null,
+                    position: d.ingredients.length,
+                  },
                 ],
-              }))
-            }
+              }));
+            }}
           />
         </div>
         <p className="muted small">

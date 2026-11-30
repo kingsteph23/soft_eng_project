@@ -10,11 +10,13 @@ import type {
   FoodDetail,
   Goal,
   GoalsPage,
+  History,
   MealItem,
   MealPlan,
   MealSlot,
   MealStructureInfo,
   Paginated,
+  Rating,
   Recipe,
   ReferenceItem,
   SurveyResponse,
@@ -91,6 +93,14 @@ export const foodsApi = {
   dietaryRestrictions: () => api<ReferenceItem[]>('GET', '/dietary-restrictions/'),
 };
 
+export const ratingsApi = {
+  /** Your star ratings (automatic plans learn your taste from them). */
+  list: () => api<Rating[]>('GET', '/ratings/'),
+  /** 1-5 stars for a food or recipe; 0 removes the rating. */
+  rate: (target: { food_id?: number; recipe_id?: number }, stars: number) =>
+    api<Rating>('PUT', '/ratings/', { ...target, stars }),
+};
+
 export const recipesApi = {
   /** Recipe Database (shared recipes plus your own) */
   list: (search = '') => api<Recipe[]>('GET', `/recipes/?${new URLSearchParams({ search })}`),
@@ -141,6 +151,8 @@ export const progressApi = {
       weight_kg: weightKg,
       ...(recordedAt ? { recorded_at: recordedAt } : {}),
     }),
+  /** Goals over time: daily calories, protein, vitamins; each nutrient's average */
+  history: (days: 7 | 30) => api<History>('GET', `/history/?days=${days}`),
   /** UC11 View Progress Calendar */
   calendar: (start?: string, end?: string) =>
     api<CalendarData>(

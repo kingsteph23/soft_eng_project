@@ -5,11 +5,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { mealPlansApi, progressApi, recipesApi } from '../api/endpoints';
+import { foodsApi, mealPlansApi, progressApi, recipesApi } from '../api/endpoints';
 import type { Food, Meal, MealItem, MealPlan, MealType, Recipe } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { AmountInput } from '../components/AmountInput';
 import { FoodDetails } from '../components/FoodDetails';
 import { FoodPicker } from '../components/FoodPicker';
+import { Stars, useRatings } from '../components/Ratings';
 import { ErrorMessage, Loading, Macros, Modal, ProgressBar, useLoad } from '../components/ui';
 import {
   DAY_NAMES,
@@ -25,6 +27,7 @@ import {
   weekdayIndex,
 } from '../utils/format';
 import { moveMeal, toPayload } from '../utils/plan';
+import { isMeasure } from '../utils/portions';
 
 export function MealPlanPage() {
   const { user } = useAuth();
@@ -45,6 +48,7 @@ export function MealPlanPage() {
     loading,
   } = useLoad(() => mealPlansApi.week(weekStart), [weekStart]);
   const { data: goals } = useLoad(() => progressApi.goalsPage(), []);
+  const ratings = useRatings();
   const calorieTarget = num(
     goals?.daily_goals.find((g) => g.goal.goal_type === 'daily_calories')?.goal.target_value,
   );
@@ -282,6 +286,7 @@ export function MealPlanPage() {
             onShowFood={(item) =>
               item.food && setDetails({ id: item.food.id, grams: item.quantity_g })
             }
+            ratings={ratings}
             canCheck={!isFuture}
             onToggle={toggle}
             onChange={(change) => editMeal(meal.id, change)}
@@ -336,6 +341,7 @@ function MealCard({
   canMoveDown,
   onMove,
   onShowFood,
+  ratings,
   canCheck,
   onToggle,
   onChange,
@@ -347,16 +353,30 @@ function MealCard({
   canMoveDown: boolean;
   onMove: (direction: -1 | 1) => void;
   onShowFood: (item: MealItem) => void;
+  ratings: ReturnType<typeof useRatings>;
   canCheck: boolean;
   onToggle: (item: MealItem) => void;
   onChange: (change: (meal: Meal) => Meal) => void;
   onRemove: () => void;
   onInsertRecipe: () => void;
 }) {
-  function addFood(food: Food) {
+  async function addFood(food: Food) {
+    // Start with one household measure (e.g. "1 burrito") when the food has one, else 100 g.
+    const detail = await foodsApi.get(food.id).catch(() => null);
+    const measure = detail?.portions.find(isMeasure);
     onChange((m) => ({
       ...m,
-      items: [...m.items, { food, food_id: food.id, quantity_g: '100', position: m.items.length }],
+      items: [
+        ...m.items,
+        {
+          food,
+          food_id: food.id,
+          food_portions: detail?.portions ?? [],
+          quantity_g: measure ? String(measure.gram_weight) : '100',
+          portion_id: measure?.id ?? null,
+          position: m.items.length,
+        },
+      ],
     }));
   }
 
@@ -447,15 +467,26 @@ function MealCard({
                     </span>
                   )}
                 </button>
-                <Macros macros={itemMacros(item.food, item.quantity_g)} />
+                <div className="row" style={{ gap: '0.5rem' }}>
+                  <Macros macros={itemMacros(item.food, item.quantity_g)} />
+                  {item.food && (
+                    <Stars
+                      value={ratings.starsFor({ food_id: item.food.id })}
+                      label={item.food.name}
+                      onRate={(stars) => void ratings.rate({ food_id: item.food!.id }, stars)}
+                    />
+                  )}
+                </div>
               </div>
-              <GramsInput
-                value={item.quantity_g}
-                onCommit={(grams) =>
+              <AmountInput
+                grams={item.quantity_g}
+                portionId={item.portion_id}
+                portions={item.food_portions}
+                onChange={(grams, portionId) =>
                   onChange((m) => ({
                     ...m,
                     items: m.items.map((it, j) =>
-                      j === index ? { ...it, quantity_g: grams } : it,
+                      j === index ? { ...it, quantity_g: grams, portion_id: portionId } : it,
                     ),
                   }))
                 }
@@ -488,29 +519,6 @@ function MealCard({
         </button>
       </div>
     </div>
-  );
-}
-
-function GramsInput({ value, onCommit }: { value: string; onCommit: (grams: string) => void }) {
-  const shown = String(Math.round(num(value)));
-  return (
-    <span className="row" style={{ flexWrap: 'nowrap', gap: '0.25rem' }}>
-      <input
-        key={shown}
-        className="grams"
-        type="number"
-        min={1}
-        defaultValue={shown}
-        aria-label="Grams"
-        onBlur={(e) => {
-          const grams = Number(e.currentTarget.value);
-          if (grams > 0 && grams !== num(value)) onCommit(grams.toFixed(1));
-          else e.currentTarget.value = shown;
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      />
-      <span className="muted small">g</span>
-    </span>
   );
 }
 

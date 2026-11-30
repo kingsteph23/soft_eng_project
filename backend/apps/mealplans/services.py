@@ -28,7 +28,11 @@ def _q(value) -> Decimal:
 
 def plan_queryset():
     """Plans with everything the week view needs, in a fixed number of queries."""
-    items = MealItem.objects.select_related("food").order_by("position", "id")
+    items = (
+        MealItem.objects.select_related("food")
+        .prefetch_related("food__portions")
+        .order_by("position", "id")
+    )
     return MealPlan.objects.prefetch_related(
         Prefetch("meals", queryset=Meal.objects.prefetch_related(Prefetch("items", items)))
     )
@@ -356,6 +360,27 @@ def eaten_micronutrients(user: User, day: date) -> dict[int, Decimal]:
     ):
         totals[row["nutrient__usda_id"]] += row["amount"] * grams_by_food[row["food_id"]] / 100
     return dict(totals)
+
+
+def eaten_micronutrients_by_date(user: User, start: date, end: date) -> dict[date, dict]:
+    """Eaten vitamins and minerals per local date, by USDA nutrient id (two queries)."""
+    grams: dict[date, dict[int, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    for day, item in _checked_items(user, start, end):
+        grams[day][item.food_id] += item.quantity_g
+    food_ids = {food for foods in grams.values() for food in foods}
+    per_food: dict[int, list[tuple[int, Decimal]]] = defaultdict(list)
+    for row in FoodNutrient.objects.filter(food_id__in=food_ids).values(
+        "food_id", "nutrient__usda_id", "amount"
+    ):
+        per_food[row["food_id"]].append((row["nutrient__usda_id"], row["amount"]))
+    result: dict[date, dict] = {}
+    for day, foods in grams.items():
+        totals: dict[int, Decimal] = defaultdict(Decimal)
+        for food_id, amount_g in foods.items():
+            for nutrient, per_100 in per_food[food_id]:
+                totals[nutrient] += per_100 * amount_g / 100
+        result[day] = dict(totals)
+    return result
 
 
 def distinct_foods_eaten(user: User, start: date, end: date) -> int:

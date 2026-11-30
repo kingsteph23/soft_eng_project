@@ -116,6 +116,8 @@ export interface Food {
   sugar_g: string | null;
   sodium_mg: string | null;
   is_archived: boolean;
+  /** Search results only: other versions of the same food (each with its own numbers). */
+  other_versions?: Food[];
 }
 
 /** GET /api/foods/{id}/: a food with its portions, ingredients and every nutrient. */
@@ -142,6 +144,8 @@ export type CustomFoodInput = Partial<Omit<Food, 'id' | 'source' | 'fdc_id' | 'i
 export interface RecipeIngredient {
   id?: number;
   food?: Food;
+  /** The food's household measures (read-only). */
+  food_portions?: FoodPortion[];
   food_id: number;
   /** For the whole recipe (all servings). */
   quantity_g: string;
@@ -167,6 +171,8 @@ export interface Recipe {
 export interface MealItem {
   id?: number;
   food?: Food;
+  /** The food's household measures (read-only), to show "1 cup" instead of grams. */
+  food_portions?: FoodPortion[];
   food_id: number;
   /** Always grams, even when a portion was picked. */
   quantity_g: string;
@@ -285,6 +291,36 @@ export interface TargetLimits {
   recommended: number | null;
   min: number | null;
   max: number | null;
+}
+
+export interface Rating {
+  food_id: number | null;
+  recipe_id: number | null;
+  /** 1-5; 0 removes the rating. */
+  stars: number;
+}
+
+/** GET /api/history/?days=7|30 */
+export interface History {
+  days: {
+    date: string;
+    logged: boolean;
+    calories_kcal: string;
+    protein_g: string;
+    vitamins_percent: string | null;
+  }[];
+  logged_days: number;
+  calorie_target: number | null;
+  protein_target: number | null;
+  vitamins: {
+    nutrient_usda_id: number;
+    name: string;
+    unit: string;
+    target: string;
+    average_eaten: string;
+    average_percent: string | null;
+    days_below_half: number;
+  }[];
 }
 
 export interface CalendarData {

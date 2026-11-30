@@ -80,6 +80,8 @@ class CustomFoodSerializer(FoodSerializer):
 
 class RecipeIngredientSerializer(serializers.ModelSerializer):
     food = FoodSerializer(read_only=True)
+    # The food's household measures, so amounts can be shown as "1 cup" instead of grams.
+    food_portions = FoodPortionSerializer(source="food.portions", many=True, read_only=True)
     food_id = serializers.PrimaryKeyRelatedField(
         source="food", queryset=Food.objects.all(), write_only=True
     )
@@ -92,7 +94,7 @@ class RecipeIngredientSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = RecipeIngredient
-        fields = ["id", "food", "food_id", "quantity_g", "portion_id", "position"]
+        fields = ["id", "food", "food_id", "food_portions", "quantity_g", "portion_id", "position"]
         read_only_fields = ["id"]
 
 
@@ -126,6 +128,14 @@ class RecipeSerializer(serializers.ModelSerializer):
         from .services import recipe_nutrition  # avoid a circular import
 
         return recipe_nutrition(recipe)
+
+
+class RatingSerializer(serializers.Serializer):
+    """1-5 stars for a food or a recipe (0 or null removes the rating)."""
+
+    food_id = serializers.IntegerField(required=False, allow_null=True)
+    recipe_id = serializers.IntegerField(required=False, allow_null=True)
+    stars = serializers.IntegerField(min_value=0, max_value=5, allow_null=True)
 
 
 class AllergenSerializer(serializers.ModelSerializer):

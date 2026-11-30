@@ -963,3 +963,46 @@ details summary {
   cursor: pointer;
   color: var(--muted);
 }
+
+/* Star ratings */
+.stars {
+  display: inline-flex;
+  gap: 0;
+}
+
+.stars button {
+  padding: 0 0.1rem;
+  background: none;
+  border: none;
+  color: #cfd6d0;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.stars button:hover:not(:disabled) {
+  background: none;
+}
+
+.stars button.on {
+  color: #e0a526;
+}
+
+/* Amount in a household measure or grams */
+.amount {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.amount select {
+  width: auto;
+  max-width: 11rem;
+  margin: 0;
+  padding: 0.3rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.version-row {
+  padding-left: 1.75rem !important;
+  background: var(--surface-2);
+}

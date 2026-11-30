@@ -18,6 +18,8 @@ export function FoodPicker({ onPick, placeholder = 'Search foods…', autoFocus 
   const results = query.trim().length >= 2 ? found : [];
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  // Results whose other versions are shown (versions of the same food, never merged).
+  const [expanded, setExpanded] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   // Search 250 ms after the user stops typing; ignore answers to older queries.
@@ -92,11 +94,51 @@ export function FoodPicker({ onPick, placeholder = 'Search foods…', autoFocus 
               <div className="name" title={food.name}>
                 {shortName(food.name, 4)}
                 {food.source === 'custom' && <span className="chip green"> mine</span>}
+                {(food.other_versions?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ marginLeft: '0.4rem', cursor: 'pointer' }}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setExpanded(expanded === food.id ? null : food.id);
+                    }}
+                  >
+                    {expanded === food.id ? 'hide' : `+${food.other_versions!.length}`} other
+                    version{food.other_versions!.length > 1 ? 's' : ''}
+                  </button>
+                )}
               </div>
               <div className="macro">
                 {round(Number(food.calories_kcal ?? 0))} kcal · P{' '}
                 {round(Number(food.protein_g ?? 0))} g per 100 g · {food.category || food.brand}
               </div>
+              {expanded === food.id && (
+                <ul className="list" style={{ marginTop: '0.35rem' }}>
+                  {food.other_versions!.map((version) => (
+                    <li
+                      key={version.id}
+                      className="version-row clickable"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        pick(version);
+                      }}
+                    >
+                      <div>
+                        <div className="small" title={version.name}>
+                          {shortName(version.name, 4)}
+                        </div>
+                        <div className="macro">
+                          {round(Number(version.calories_kcal ?? 0))} kcal · P{' '}
+                          {round(Number(version.protein_g ?? 0))} g per 100 g · {version.category}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>

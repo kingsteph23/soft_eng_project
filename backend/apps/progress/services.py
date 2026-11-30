@@ -592,3 +592,74 @@ def calendar(user: User, start: date | None = None, end: date | None = None) -> 
         days.append({"date": day, "complete": day in done})
         day += timedelta(days=1)
     return {"account_created_on": created_on, "days": days}
+
+
+def history(user: User, days: int = 7) -> dict:
+    """UC10/UC13 over time: each of the last `days` local days (today included) with eaten
+    calories, protein and the combined vitamin percentage, and for every vitamin and mineral its
+    average over the days that have food logged, so gaps that repeat become visible.
+    Days with nothing checked off are shown but left out of the averages, and so is today (it is
+    not over yet, so a half-logged day would pull every average down)."""
+    from apps.mealplans.services import eaten_micronutrients_by_date, eaten_totals_by_date
+
+    today = local_today(user.timezone)
+    start = today - timedelta(days=days - 1)
+    macros = eaten_totals_by_date(user, start, today)
+    micros = eaten_micronutrients_by_date(user, start, today)
+    targets = nutrient_targets_for(user, today)
+    names = {
+        row["nutrient_usda_id"]: (row["nutrient_name"], row["unit"])
+        for row in NutrientTarget.objects.filter(nutrient_usda_id__in=targets).values(
+            "nutrient_usda_id", "nutrient_name", "unit"
+        )
+    }
+    goals = {g.goal_type: g for g in user.goals.filter(is_active=True)}
+
+    def target(goal_type):
+        goal = goals.get(goal_type)
+        return int(goal.target_value) if goal and goal.target_value else None
+
+    rows, logged = [], []
+    for offset in range(days):
+        day = start + timedelta(days=offset)
+        eaten = macros.get(day)
+        vitamin_percent = (
+            _nutrient_percent(user, micros.get(day, {}), day) if day in macros else None
+        )
+        rows.append(
+            {
+                "date": day,
+                "logged": eaten is not None,
+                "calories_kcal": eaten["calories_kcal"] if eaten else Decimal(0),
+                "protein_g": eaten["protein_g"] if eaten else Decimal(0),
+                "vitamins_percent": vitamin_percent,
+            }
+        )
+        if eaten is not None and day != today:
+            logged.append(day)
+    vitamins = []
+    for nutrient, daily_target in targets.items():
+        amounts = [micros.get(day, {}).get(nutrient, Decimal(0)) for day in logged]
+        average = sum(amounts) / len(amounts) if amounts else Decimal(0)
+        name, unit = names[nutrient]
+        vitamins.append(
+            {
+                "nutrient_usda_id": nutrient,
+                "name": name,
+                "unit": unit,
+                "target": _q(daily_target),
+                "average_eaten": _q(average),
+                "average_percent": _q(min(Decimal(100), average * 100 / daily_target))
+                if logged and daily_target
+                else None,
+                "days_below_half": sum(1 for a in amounts if a * 2 < daily_target),
+            }
+        )
+    vitamins.sort(key=lambda v: (v["average_percent"] or 0, v["name"]))
+    return {
+        "days": rows,
+        "logged_days": len(logged),
+        "calorie_target": target(GoalType.DAILY_CALORIES),
+        "protein_target": target(GoalType.DAILY_PROTEIN),
+        "vitamins": vitamins,
+    }

@@ -12,6 +12,7 @@ import type {
   WeightEntry,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { HistoryCard } from '../components/HistoryCard';
 import { ErrorMessage, Loading, Modal, ProgressBar, useLoad } from '../components/ui';
 import type { UnitSystem } from '../utils/format';
 import {
@@ -107,6 +108,8 @@ export function GoalsPage() {
           onRecorded={reload}
         />
       </div>
+
+      <HistoryCard />
 
       {editing && (
         <EditGoals

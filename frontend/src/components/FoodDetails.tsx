@@ -2,6 +2,8 @@
  * (for USDA mixed dishes) its ingredients. Used by the food database and the meal plan (UC6). */
 import { foodsApi } from '../api/endpoints';
 import { itemMacros, num, round, shortName } from '../utils/format';
+import { formatAmount } from '../utils/portions';
+import { Stars, useRatings } from './Ratings';
 import { ErrorMessage, Loading, Macros, Modal, useLoad } from './ui';
 
 export function FoodDetails({
@@ -15,6 +17,7 @@ export function FoodDetails({
   onClose: () => void;
 }) {
   const { data: food, error, loading } = useLoad(() => foodsApi.get(id), [id]);
+  const ratings = useRatings();
   return (
     <Modal title={food ? shortName(food.name, 4) : 'Food'} onClose={onClose}>
       {loading && <Loading />}
@@ -28,12 +31,20 @@ export function FoodDetails({
           </p>
           {grams && (
             <div className="card tight">
-              <strong>In your plan: {round(num(grams))} g</strong>
+              <strong>In your plan: {formatAmount(num(grams), food.portions)}</strong>
               <div>
                 <Macros macros={itemMacros(food, grams)} />
               </div>
             </div>
           )}
+          <div className="row">
+            <span className="muted small">Your rating (automatic plans learn from it):</span>
+            <Stars
+              value={ratings.starsFor({ food_id: food.id })}
+              label={food.name}
+              onRate={(stars) => void ratings.rate({ food_id: food.id }, stars)}
+            />
+          </div>
           <div className="card tight">
             <strong>Per 100 g</strong>
             <div>

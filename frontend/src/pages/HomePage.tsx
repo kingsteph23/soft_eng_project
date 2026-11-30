@@ -16,6 +16,7 @@ import {
   totalsToNumbers,
   weekdayIndex,
 } from '../utils/format';
+import { formatAmount } from '../utils/portions';
 
 const ZERO = { calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
 
@@ -147,7 +148,8 @@ export function HomePage() {
                         {shortName(item.food?.name ?? '')}
                       </div>
                       <span className="muted small">
-                        {meal.name} · {round(num(item.quantity_g))} g ·{' '}
+                        {meal.name} ·{' '}
+                        {formatAmount(num(item.quantity_g), item.food_portions, item.portion_id)} ·{' '}
                         {round(itemMacros(item.food, item.quantity_g).calories_kcal)} kcal
                       </span>
                     </div>

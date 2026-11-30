@@ -14,7 +14,8 @@ from django.db.models.functions import Length
 
 from apps.accounts.models import User
 
-from .models import Food, FoodPortion, Recipe, RecipeIngredient
+from .models import Food, FoodPortion, Rating, Recipe, RecipeIngredient
+from .naming import same_food_key
 
 NUTRITION_FIELDS = (
     "calories_kcal",
@@ -78,39 +79,72 @@ def matches_any_keyword(food: Food, keywords) -> bool:
 # --- Food database (search and details) ------------------------------------------------------
 
 
+def _matching(user: User, query: str, source: str | None) -> QuerySet[Food]:
+    foods = foods_visible_to(user)
+    if source in (Food.Source.USDA, Food.Source.CUSTOM):
+        foods = foods.filter(source=source)
+    for word in query.split()[:8]:
+        foods = foods.filter(name__icontains=word)
+    return foods
+
+
+def group_key(food: Food) -> str:
+    """Foods with the same key are versions of the same food (see naming.same_food_key). A user's
+    own foods are never grouped with anything."""
+    if food.source == Food.Source.CUSTOM:
+        return f"custom:{food.pk}"
+    return same_food_key(food.name)
+
+
+# Which version leads its group: the user's own, then USDA's "as eaten" version (FNDDS, which
+# has household portions), then SR Legacy. The others are listed with it, never hidden.
+_PREFERENCE = {"": 0, "survey_fndds_food": 1, "sr_legacy_food": 2}
+
+
 def search_foods(
     user: User, query: str, limit: int = 25, source: str | None = None
-) -> QuerySet[Food]:
+) -> list[tuple[Food, list[Food]]]:
     """Food database search, used when browsing foods and when editing a plan (UC7).
 
     Every word of the query must appear in the name (so "chicken roasted" finds "Chicken,
     broilers or fryers, breast, meat only, cooked, roasted"). The user's own foods come first,
     then shorter names, which are usually the plainer, more general foods.
-    Performance (4-second NFR): keep the `limit`, search only foods_visible_to(user), and never
-    call USDA's web API from a request.
+    Returns (food, other versions) pairs: versions of the same food are grouped into one result,
+    each keeping its own nutrition (nothing is merged or dropped).
+    Performance (4-second NFR): a bounded number of rows, only foods_visible_to(user), and never
+    USDA's web API.
     """
-    foods = foods_visible_to(user)
-    if source in (Food.Source.USDA, Food.Source.CUSTOM):
-        foods = foods.filter(source=source)
-    for word in query.split()[:8]:
-        foods = foods.filter(name__icontains=word)
-    return foods.annotate(
-        mine=Case(
-            When(source=Food.Source.CUSTOM, then=Value(0)),
-            default=Value(1),
-            output_field=IntegerField(),
-        ),
-        name_length=Length("name"),
-    ).order_by("mine", "name_length", "name")[:limit]
+    rows = list(
+        _matching(user, query, source)
+        .annotate(
+            mine=Case(
+                When(source=Food.Source.CUSTOM, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            ),
+            name_length=Length("name"),
+        )
+        .order_by("mine", "name_length", "name")[: limit * 4]
+    )
+    groups: dict[str, list[Food]] = {}
+    for food in rows:
+        groups.setdefault(group_key(food), []).append(food)
+    results = []
+    for versions in list(groups.values())[:limit]:
+        versions.sort(key=lambda f: _PREFERENCE.get(f.usda_data_type, 3))
+        results.append((versions[0], versions[1:]))
+    return results
 
 
 def count_matches(user: User, query: str, source: str | None = None) -> int:
-    foods = foods_visible_to(user)
-    if source in (Food.Source.USDA, Food.Source.CUSTOM):
-        foods = foods.filter(source=source)
-    for word in query.split()[:8]:
-        foods = foods.filter(name__icontains=word)
-    return foods.count()
+    """How many different foods match (versions of the same food counted once)."""
+    names = _matching(user, query, source).values_list("pk", "name", "source")
+    return len(
+        {
+            f"custom:{pk}" if src == Food.Source.CUSTOM else same_food_key(name)
+            for pk, name, src in names
+        }
+    )
 
 
 def get_visible_food(user: User, pk: int) -> Food | None:
@@ -274,3 +308,26 @@ def archive_recipe(user: User, recipe: Recipe) -> Recipe:
     recipe.is_archived = True
     recipe.save(update_fields=["is_archived", "updated_at"])
     return recipe
+
+
+# --- Ratings ----------------------------------------------------------------------------------
+
+
+def rate(user: User, stars: int | None, food_id: int | None = None, recipe_id: int | None = None):
+    """Give a food or recipe 1-5 stars (None or 0 removes the rating). Only things the user can
+    see may be rated."""
+    if (food_id is None) == (recipe_id is None):
+        raise FoodError("Rate either a food or a recipe.")
+    if food_id is not None:
+        target = {"food": foods_visible_to(user, include_archived=True).filter(pk=food_id).first()}
+    else:
+        target = {
+            "recipe": recipes_visible_to(user, include_archived=True).filter(pk=recipe_id).first()
+        }
+    if next(iter(target.values())) is None:
+        raise FoodError("Not found.")
+    if not stars:
+        Rating.objects.filter(user=user, **target).delete()
+        return None
+    rating, _ = Rating.objects.update_or_create(user=user, **target, defaults={"stars": stars})
+    return rating

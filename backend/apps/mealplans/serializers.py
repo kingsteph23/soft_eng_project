@@ -2,7 +2,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.foods.models import Food, FoodPortion
-from apps.foods.serializers import FoodSerializer
+from apps.foods.serializers import FoodPortionSerializer, FoodSerializer
 
 from . import services
 from .models import Meal, MealItem, MealPlan
@@ -25,6 +25,8 @@ class MealItemSerializer(serializers.ModelSerializer):
     # Writable on UC7 edits: an item sent back with its id keeps its checked-off state.
     id = serializers.IntegerField(required=False)
     food = FoodSerializer(read_only=True)
+    # The food's household measures, so amounts can be shown as "1 cup" instead of grams.
+    food_portions = FoodPortionSerializer(source="food.portions", many=True, read_only=True)
     food_id = serializers.PrimaryKeyRelatedField(
         source="food", queryset=Food.objects.all(), write_only=True
     )
@@ -40,6 +42,7 @@ class MealItemSerializer(serializers.ModelSerializer):
             "id",
             "food",
             "food_id",
+            "food_portions",
             "quantity_g",
             "portion_id",
             "from_recipe_id",

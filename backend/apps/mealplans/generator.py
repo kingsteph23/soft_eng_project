@@ -40,9 +40,11 @@ from apps.foods.models import (
     Food,
     FoodIngredient,
     FoodPortion,
+    Rating,
     Recipe,
     RecipeIngredient,
 )
+from apps.foods.naming import best_portion, same_food_key
 from apps.foods.roles import (
     CATEGORY_ROLES,
     CATEGORY_WEIGHTS,
@@ -74,6 +76,11 @@ TOP_UP_TOLERANCE = 0.02
 ATTEMPTS = 30  # candidate meals tried per meal slot
 GOOD_ENOUGH = 0.10  # pick at random among candidates scoring within this of the best
 MAX_REDRAWS = 6
+# How a user's star rating changes a food's chance of being suggested (1 star: never).
+STAR_WEIGHT = {2: 0.3, 3: 1.0, 4: 2.5, 5: 5.0}
+# Foods the user has not rated, in a category they rated: (category average / 3) squared,
+# kept between these limits, so liking several burritos makes other burritos likelier.
+CATEGORY_LEARNING = (0.4, 2.0)
 BREAKFAST_WORDS = re.compile(
     r"\b(oat|oats|oatmeal|pancakes?|waffles?|eggs?|omelets?|toast|cereal|granola|smoothie|"
     r"yogurt|breakfast)\b",
@@ -111,6 +118,11 @@ class Option:
     portion_id: int | None = None
     recipe: Recipe | None = None
     lines: list = field(default_factory=list)  # recipe: [(food, grams per serving, portion_id)]
+    portions: list = field(default_factory=list)  # household measures, to show the amount
+    variety_key: str = ""  # versions of the same food share it (counted once for variety)
+
+    def __post_init__(self):
+        self.variety_key = self.variety_key or self.key
 
 
 @dataclass(eq=False)
@@ -208,16 +220,37 @@ class Options:
             if row["ingredient_id"]:
                 self._ingredient_ids.setdefault(row["food_id"], set()).add(row["ingredient_id"])
 
+        # Ratings: 1 star = never suggest; others change the chance (STAR_WEIGHT).
+        self.food_stars: dict[int, int] = {}
+        self.recipe_stars: dict[int, int] = {}
+        for row in Rating.objects.filter(user=user).values("food_id", "recipe_id", "stars"):
+            if row["food_id"]:
+                self.food_stars[row["food_id"]] = row["stars"]
+            else:
+                self.recipe_stars[row["recipe_id"]] = row["stars"]
+        by_category: dict[str, list[int]] = {}
+        for category, food_id in Food.objects.filter(pk__in=self.food_stars).values_list(
+            "category", "pk"
+        ):
+            by_category.setdefault(category, []).append(self.food_stars[food_id])
+        self.category_average = {c: sum(v) / len(v) for c, v in by_category.items()}
+
         self.options: list[Option] = []
         for food in foods:
             role = role_of(food)
-            if role is None or not self.is_safe(food):
+            if role is None or not self.is_safe(food) or self.food_stars.get(food.pk) == 1:
                 continue
             name = food.name.lower()
             if food.usda_data_type == "survey_fndds_food" and any(w in name for w in NOT_AS_EATEN):
                 continue
             grams, portion_id = _typical_portion(portions.get(food.pk, []))
-            self.options.append(self._food_option(food, role, grams, portion_id))
+            option = self._food_option(food, role, grams, portion_id)
+            option.portions = portions.get(food.pk, [])
+            # Versions of the same food (USDA lists some twice) all stay available, but count
+            # as one food for variety, so a day never gets both.
+            if food.source == Food.Source.USDA:
+                option.variety_key = same_food_key(food.name)
+            self.options.append(option)
         for recipe in recipes:
             option = self._recipe_option(recipe)
             if option is not None:
@@ -238,6 +271,12 @@ class Options:
     def _food_option(self, food: Food, role: tuple, grams: float, portion_id) -> Option:
         factor = grams / 100
         weight = CATEGORY_WEIGHTS.get(food.category, 1.0)
+        stars = self.food_stars.get(food.pk)
+        if stars:
+            weight *= STAR_WEIGHT.get(stars, 1.0)
+        elif food.category in self.category_average:
+            low, high = CATEGORY_LEARNING
+            weight *= min(high, max(low, (self.category_average[food.category] / 3) ** 2))
         if food.pk in self.favorite_ids:
             weight *= 6
         if food.pk in self.available_ids:
@@ -253,14 +292,15 @@ class Options:
             carbs_g=float(food.carbs_g or 0) * factor,
             fat_g=float(food.fat_g or 0) * factor,
             weight=weight,
-            favorite=food.pk in self.favorite_ids,
+            favorite=food.pk in self.favorite_ids or (stars or 0) >= 4,
             food=food,
             portion_id=portion_id,
         )
 
     def _recipe_option(self, recipe: Recipe) -> Option | None:
         lines = list(recipe.ingredients.all())
-        if not lines or not all(self.is_safe(line.food) for line in lines):
+        stars = self.recipe_stars.get(recipe.pk)
+        if not lines or stars == 1 or not all(self.is_safe(line.food) for line in lines):
             return None
         servings = max(recipe.servings, 1)
         totals = dict.fromkeys(("calories_kcal", *MACROS), 0.0)
@@ -281,7 +321,9 @@ class Options:
             protein_g=totals["protein_g"] / servings,
             carbs_g=totals["carbs_g"] / servings,
             fat_g=totals["fat_g"] / servings,
-            weight=2.0 if recipe.owner_id else 1.0,  # the user's own recipes come up more often
+            # The user's own recipes come up more often; ratings change the chance too.
+            weight=(2.0 if recipe.owner_id else 1.0) * STAR_WEIGHT.get(stars or 3, 1.0),
+            favorite=(stars or 0) >= 4,
             recipe=recipe,
             lines=[
                 (line.food, float(line.quantity_g) / servings, line.portion_id) for line in lines
@@ -372,12 +414,14 @@ class Generator:
         option = None
         for _ in range(MAX_REDRAWS):
             option = self.rng.choices(options, cum_weights=cumulative, k=1)[0]
-            if option.key in taken:
+            if option.variety_key in taken:
                 continue
             # Foods already used this week are accepted less often.
-            if self.rng.random() < 1 / (self.repeat_penalty ** self.used.get(option.key, 0)):
+            if self.rng.random() < 1 / (
+                self.repeat_penalty ** self.used.get(option.variety_key, 0)
+            ):
                 return option
-        return option if option is not None and option.key not in taken else None
+        return option if option is not None and option.variety_key not in taken else None
 
     def _side_role(self, meal_type: str, in_meal: list[Option], asked: set[str]) -> str | None:
         """The kind of side to add: by the meal's side mix, never a kind already in the meal,
@@ -425,7 +469,7 @@ class Generator:
                         continue
                 option = self._draw(pool, slot.meal_type, taken)
                 if option is not None:
-                    taken.add(option.key)
+                    taken.add(option.variety_key)
                     choices.append(Choice(option))
         size_portions(choices, slot.calories, PORTION_RANGE)
         if slot.macros:
@@ -445,7 +489,11 @@ class Generator:
             if high is not None and value > high:
                 score += (value - high) / max(high, 1)
         score += 0.15 * sum(_log(c.mult) for c in choices)  # prefer near-typical portions
-        score += 0.25 * sum(self.used.get(c.option.key, 0) for c in choices) / self.repeat_penalty
+        score += (
+            0.25
+            * sum(self.used.get(c.option.variety_key, 0) for c in choices)
+            / self.repeat_penalty
+        )
         score -= self.favorite_bonus * sum(c.option.favorite for c in choices)
         # Balanced meals score better (Acceptable Macronutrient Distribution Ranges); this is a
         # preference, never a rule. Meals with the user's own macro ranges follow those instead.
@@ -470,7 +518,7 @@ class Generator:
         good = [choices for score, choices in scored if score <= best + GOOD_ENOUGH]
         chosen = self.rng.choice(good)
         for choice in chosen:
-            self.used[choice.option.key] = self.used.get(choice.option.key, 0) + 1
+            self.used[choice.option.variety_key] = self.used.get(choice.option.variety_key, 0) + 1
         return chosen
 
     def day(self, slots: list[Slot]) -> list[list[Choice]]:
@@ -542,7 +590,14 @@ def to_picks(choices: list[Choice]) -> list[Pick]:
                 picks.append(Pick(food, amount, portion_id, option.recipe))
         else:
             grams = max(5, round(option.grams * choice.mult / 5) * 5)
-            picks.append(Pick(option.food, Decimal(grams), option.portion_id))
+            # Remember the household measure that describes the amount best ("1 burrito").
+            shown = best_portion(option.portions, grams)
+            if shown:
+                # A clean count of the measure (1, 1 1/2, 2 cups), not 0.98 of a cup.
+                weight = float(shown["gram_weight"])
+                count = max(0.25, round(grams / weight * 4) / 4)
+                grams = round(count * weight, 1)
+            picks.append(Pick(option.food, Decimal(str(grams)), shown["id"] if shown else None))
     return picks
 
 

@@ -5,8 +5,10 @@ and track progress toward their goals.
 
 **What it does:** an 18+ dietary survey sets your goals and estimates your calories; the app
 builds a weekly meal plan from about 13,000 USDA foods (or you plan it yourself), following your
-own meal structure, allergies and diet; you check off what you eat; goals, body weight, every
-vitamin and mineral, and a progress calendar show how you are doing. Health rules (calorie
+own meal structure, allergies and diet, in household amounts ("1 burrito", "1½ cups"); you
+rate foods with stars so plans learn your taste; you check off what you eat; goals, body weight,
+every vitamin and mineral (today and over 7 or 30 days), and a progress calendar show how you
+are doing. Health rules (calorie
 floor, safe weight-loss rate, no weight loss when underweight or pregnant) are built in.
 
 **Stack:** React + TypeScript (Vite) · Django + Django REST Framework · MySQL 8.4 ·

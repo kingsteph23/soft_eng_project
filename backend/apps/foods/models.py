@@ -8,7 +8,7 @@ Always query through the helpers in services.py, which apply this rule.
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -306,3 +306,38 @@ class DietaryRestriction(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class Rating(models.Model):
+    """A user's 1-5 stars for a food or a recipe. Automatic plans learn from them: 5 and 4 stars
+    come up more often, 2 stars rarely, 1 star never; and the average rating of a kind of food
+    (its category) nudges similar foods the user has not rated yet."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ratings"
+    )
+    food = models.ForeignKey(
+        Food, on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    recipe = models.ForeignKey(
+        Recipe, on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    stars = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)]
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(food__isnull=False, recipe__isnull=True)
+                | models.Q(food__isnull=True, recipe__isnull=False),
+                name="rating_is_for_a_food_or_a_recipe",
+            ),
+            # One rating per user per food, and per user per recipe (NULLs do not clash).
+            models.UniqueConstraint(fields=["user", "food"], name="one_rating_per_food"),
+            models.UniqueConstraint(fields=["user", "recipe"], name="one_rating_per_recipe"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user}: {self.stars} stars for {self.food or self.recipe}"

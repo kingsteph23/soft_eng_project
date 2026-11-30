@@ -85,11 +85,13 @@ Each Django app has the same files: `models.py`, `serializers.py` (request/respo
 | UC7 Edit Meal Plan | `PUT /api/meal-plans/{id}/`, `POST /api/meal-plans/{id}/apply-preset/`, `POST /api/meals/{id}/insert-recipe/`, `GET/POST /api/weekly-presets/` | `mealplans.services.update_plan`, `apply_weekly_preset`, `insert_recipe`, `save_weekly_preset` | **Working** |
 | New Plan (state diagram) | `POST /api/meal-plans/{id}/generate/` | `mealplans.services.generate_week` | **Working** |
 | UC8 Save Custom Preset | `POST /api/foods/`, `PUT /api/foods/{id}/`, `DELETE /api/foods/{id}/` (archive), `POST /api/recipes/`, `PUT/DELETE /api/recipes/{id}/` | `foods.services.create_custom_food`, `update_custom_food`, `archive_custom_food`, `save_recipe`, `archive_recipe` | **Working** |
-| Food Database | `GET /api/foods/?search=`, `GET /api/foods/{id}/` (with portions, ingredients, nutrients) | `foods.services.search_foods` | **Working** (USDA import too) |
+| Food Database | `GET /api/foods/?search=`, `GET /api/foods/{id}/` (with portions, ingredients, nutrients) | `foods.services.search_foods` | **Working** (USDA import too; versions of the same food are grouped, never merged) |
+| Star ratings | `GET/PUT /api/ratings/` | `foods.services.rate` | **Working** (plans learn from them) |
 | Recipe Database | `GET /api/recipes/?search=`, `GET /api/recipes/{id}/` | `foods.services.recipes_visible_to` | **Working** |
 | Survey choices | `GET /api/allergens/`, `GET /api/dietary-restrictions/` | (reference lists) | **Working** |
 | UC9 Log Eaten Food | `POST /api/meal-items/{id}/check/` | `mealplans.services.set_item_checked` | **Working** |
 | UC10 View Goals and Progress | `GET /api/goals/` (includes each vitamin and mineral, and the target limits) | `progress.services.goals_page`, `vitamin_breakdown` | **Working** |
+| Goals over time (UC10/UC13) | `GET /api/history/?days=7\|30` | `progress.services.history` | **Working** |
 | UC11 View Progress Calendar | `GET /api/calendar/?start=&end=` | `progress.services.calendar` → `mealplans.services.completed_days` | **Working** |
 | UC12 Update Goals | `PUT /api/goals/` | `progress.services.update_goals` | **Working** |
 | UC13 Recalculate Progress | none (triggered) | `progress.services.recalculate` | **Working** |
@@ -115,13 +117,17 @@ are in the live API docs at <http://localhost:8000/api/docs/> and in `frontend/s
    lunch = Main dish 1-2 + Side 1-2 (Side = vegetable, fruit, grain or dairy). Defaults per meal
    type live in `DEFAULT_GROUPS`; users change them in the survey or in Settings at any time
    (`GET/PUT /api/survey/meal-structure/`).
-4. **Score, don't discard:** for each meal about 30 candidate meals are built (counts within the
+4. **Ratings:** 1 star = never suggested; 2 = rarely; 4-5 = more often and treated like a
+   favorite. Unrated foods in a category the user rated are nudged by that category's average,
+   so liking several burritos makes other burritos likelier (`STAR_WEIGHT`, `CATEGORY_LEARNING`).
+5. **Score, don't discard:** for each meal about 30 candidate meals are built (counts within the
    ranges; foods by weighted chance; sides chosen to suit the meal, never two of the same kind or
    a second starch unless asked) and sized in USDA household portions (half to double a typical
    portion). Each gets a score: calorie fit, the user's macro ranges, near-typical portions,
    favorites, variety, protein when muscle matters, and a balanced-meal preference (fat 20-35%,
    carbs 45-65%, protein 10-35% of calories; a preference, never a rule). A good one is kept.
-5. **The day** is balanced to within about 2% of the calorie target (never below the floor).
+6. **The day** is balanced to the calorie target (never below the floor); amounts are then
+   rounded to whole quarters of a household measure, so days land within about 3%.
 
 Seeded by user and week (reproducible); about 0.17 s per week. A quality report on 20 test users
 (diets, allergies, 1,000-4,100 kcal, custom structures) found no safety or group-range
@@ -192,6 +198,7 @@ erDiagram
 | `NutrientTarget` | shared | daily targets (RDA/AI) per vitamin/mineral, by sex, age range and life stage, from the NIH ODS fact sheets (154 rows, loaded by migration `progress/0004`; editable by admins). An `upper_limit` column exists but is left empty on purpose: most upper limits apply to supplements, not food |
 | `WeightEntry`, `MaintenanceEstimate` | private | weight history; weekly calorie estimates |
 | `GoalBenefit` | shared | the "why this goal matters" texts shown on the goals page (UC10) |
+| `Rating` | private | a user's 1-5 stars for a food or a recipe (one per user per food/recipe) |
 
 ### What is taken from USDA FoodData Central (and why)
 
@@ -227,7 +234,14 @@ joins, and about 18 nutrient rows per food instead of about 110.
 - **Composition:** a recipe's nutrition is always computed from its ingredients. A USDA mixed
   dish keeps USDA's own nutrition (measured after cooking), and its ingredient list is shown for
   information. A simple custom food (for example takeout) has its own values, no ingredients.
-- **Amounts are always grams** (`quantity_g`); a chosen portion is remembered for display.
+- **Amounts are always grams** (`quantity_g`); the household measure the user (or the
+  generator) chose is remembered in `portion_id` and shown as "1½ cups (360 g)". Generated
+  amounts are whole quarters of a measure when the food has one.
+- **Versions of the same food are grouped, never merged:** USDA lists some foods twice (SR Legacy
+  and FNDDS) or with cosmetic name differences ("Bananas, raw" / "Banana, raw"). Every version
+  keeps its own row and numbers; search shows them as one result with the other versions listed
+  under it (`foods/naming.py same_food_key`), and plans count them as one food for variety.
+  Differently named foods (apple pie, pumpkin pie) are never grouped.
   Nutrition is **per 100 g**, so an item contributes value x quantity_g / 100.
 - **MealPlan:** at most one per user per week (`week_start` = that Monday). A weekly preset has
   `is_preset=True` and no `week_start`.
@@ -355,6 +369,11 @@ document.
   set their own target within the health limits (section 7).
 - **Vitamin breakdown (UC10):** each of the 16 vitamins and minerals eaten today against its
   target, next to the combined percentage.
+- **History (UC10/UC13):** the last 7 or 30 days of calories, protein and vitamins against their
+  targets, each nutrient's average, and the nutrients that are often low.
+- **Star ratings:** rate any food or recipe 1-5; automatic plans learn the user's taste.
+- **Household portions:** amounts shown and edited as "1 burrito" or "1½ cups" (grams stored).
+- **Food versions:** foods USDA lists twice are grouped in search, never merged.
 - **User:** optional `display_name` (the class diagram's username; not unique). The class
   diagram's phone `number` is left out on purpose: no use case needs it. Login is by email.
 - **Delete account:** users can delete their account and all their data (health-data privacy).
@@ -371,3 +390,24 @@ document.
 - **Weekly presets:** UC7 mentions inserting "a saved weekly plan", so they can be saved and listed.
 - The state diagram's **Create Goals** has no matching use case: goals are created by the survey
   (UC4), and the Goals page's "Create or update goals" (UC12) adds, changes or removes them.
+
+## 12. Future ideas
+
+Not needed for the design document; listed so the team can pick them up later.
+
+- **Phone layouts:** every screen has basic small-screen styles, but the newer screens (meal
+  structure editor, history charts, vitamin breakdown, password pages) have not been checked on
+  phones.
+- **AWS deployment:** DEPLOY.md has the steps; nothing is deployed yet.
+- **Real email sending:** password reset works, but emails are only written to the log until an
+  SMTP service (for example Amazon SES) is set up on the server.
+- **Email verification** at sign-up (best added together with real email sending).
+- **Guaranteed allergy, diet and nutrition accuracy:** filtering is keyword-based and USDA
+  values are averages; a stronger version would need verified ingredient and allergen data and
+  a review process.
+- **Automated click-through tests** of the pages (for example with Playwright); today the
+  frontend tests cover the calculation and save logic.
+- **Swap a food:** one click to replace a planned food with a similar one (same kind and
+  calories).
+- **Vitamin upper limits:** left out on purpose (they mostly apply to supplements); would matter
+  if the app ever tracked supplements.

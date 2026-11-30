@@ -17,6 +17,7 @@ from .serializers import (
     DietaryRestrictionSerializer,
     FoodDetailSerializer,
     FoodSerializer,
+    RatingSerializer,
     RecipeSerializer,
 )
 
@@ -39,7 +40,11 @@ def _own_custom_food(request, pk: int) -> Food:
 
 
 def _recipes(request):
-    lines = RecipeIngredient.objects.select_related("food").order_by("position", "id")
+    lines = (
+        RecipeIngredient.objects.select_related("food")
+        .prefetch_related("food__portions")
+        .order_by("position", "id")
+    )
     return services.recipes_visible_to(request.user, include_archived=True).prefetch_related(
         Prefetch("ingredients", queryset=lines)
     )
@@ -58,13 +63,19 @@ class FoodListView(APIView):
         """USDA foods plus the user's own custom foods, best matches first (at most 25)."""
         query = request.query_params.get("search", "").strip()
         source = request.query_params.get("source")
-        foods = services.search_foods(request.user, query, SEARCH_LIMIT, source)
+        groups = services.search_foods(request.user, query, SEARCH_LIMIT, source)
+        results = []
+        for food, others in groups:
+            row = FoodSerializer(food).data
+            # Other versions of the same food, each with its own nutrition (never merged).
+            row["other_versions"] = FoodSerializer(others, many=True).data
+            results.append(row)
         return Response(
             {
                 "count": services.count_matches(request.user, query, source),
                 "next": None,
                 "previous": None,
-                "results": FoodSerializer(foods, many=True).data,
+                "results": results,
             }
         )
 
@@ -175,6 +186,29 @@ class RecipeDetailView(APIView):
         recipe = self._get(request, pk)
         _service(lambda: services.archive_recipe(request.user, recipe))
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class RatingListView(APIView):
+    """Your star ratings; automatic plans learn your taste from them."""
+
+    @extend_schema(responses=RatingSerializer(many=True), summary="Your ratings")
+    def get(self, request):
+        rows = request.user.ratings.values("food_id", "recipe_id", "stars")
+        return Response(RatingSerializer(rows, many=True).data)
+
+    @extend_schema(
+        request=RatingSerializer, responses=RatingSerializer, summary="Rate a food or recipe"
+    )
+    def put(self, request):
+        serializer = RatingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        _service(
+            lambda: services.rate(
+                request.user, data.get("stars"), data.get("food_id"), data.get("recipe_id")
+            )
+        )
+        return Response(serializer.data)
 
 
 @extend_schema(summary="Allergens to choose from in the survey (UC4)")
