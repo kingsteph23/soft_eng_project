@@ -3,10 +3,24 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from apps.foods.models import Food
+from apps.foods.roles import GROUPS, MAX_PER_GROUP
 from apps.foods.services import foods_visible_to
 from common.health import MAX_WEIGHT_LOSS_KG_PER_WEEK, weight_loss_blocked_reason
 
 from .models import SurveyResponse
+
+
+class MealGroupSerializer(serializers.Serializer):
+    """One kind of food in a meal and how many of it, e.g. Side 1-2 (see foods/roles.py)."""
+
+    group = serializers.ChoiceField(choices=list(GROUPS.items()))
+    min = serializers.IntegerField(min_value=0, max_value=MAX_PER_GROUP)
+    max = serializers.IntegerField(min_value=0, max_value=MAX_PER_GROUP)
+
+    def validate(self, attrs):
+        if attrs["min"] > attrs["max"]:
+            raise serializers.ValidationError(f"{attrs['group']}: minimum above maximum.")
+        return attrs
 
 
 class MealSlotSerializer(serializers.Serializer):
@@ -24,6 +38,19 @@ class MealSlotSerializer(serializers.Serializer):
     carbs_g_max = serializers.IntegerField(min_value=0, required=False)
     fat_g_min = serializers.IntegerField(min_value=0, required=False)
     fat_g_max = serializers.IntegerField(min_value=0, required=False)
+    groups = MealGroupSerializer(
+        many=True,
+        required=False,
+        help_text="What the meal is made of, each with a min-max count. Empty = the default for "
+        "its meal type (foods/roles.py DEFAULT_GROUPS).",
+    )
+
+    def validate_groups(self, groups):
+        if groups and sum(g["max"] for g in groups) == 0:
+            raise serializers.ValidationError("A meal needs at least one food.")
+        if len({g["group"] for g in groups}) != len(groups):
+            raise serializers.ValidationError("Each group can appear once per meal.")
+        return groups
 
 
 FOOD_LIST_FIELDS = ("avoided_ingredients", "favorite_foods", "available_foods")

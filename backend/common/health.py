@@ -47,6 +47,17 @@ PROTEIN_MUSCLE_G_PER_KG = (Decimal("1.4"), Decimal("2.0"))
 # fat-free mass may help keep muscle during a calorie deficit; nothing higher is suggested.
 PROTEIN_MAX_G_PER_KG = Decimal("3.1")
 
+# --- Balanced meals -------------------------------------------------------------------------
+# Acceptable Macronutrient Distribution Ranges for adults (National Academies, Dietary Reference
+# Intakes; used by the Dietary Guidelines for Americans): share of daily calories.
+# https://www.dietaryguidelines.gov/ (Appendix: Macronutrient distribution)
+MACRO_RANGES = {
+    "protein_g": (Decimal("0.10"), Decimal("0.35")),
+    "carbs_g": (Decimal("0.45"), Decimal("0.65")),
+    "fat_g": (Decimal("0.20"), Decimal("0.35")),
+}
+KCAL_PER_GRAM = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}
+
 # --- Messages the app must show ---------------------------------------------------------------
 NOT_MEDICAL_ADVICE = (
     "This app gives general nutrition information, not medical advice. Talk to a healthcare "

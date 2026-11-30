@@ -64,3 +64,13 @@ describe('nutrition', () => {
     expect(shortName('Bananas, raw')).toBe('Bananas, raw');
   });
 });
+
+describe('shortName drops USDA survey codes', () => {
+  it('removes NFS and NS as to', () => {
+    expect(shortName('Hot chocolate / cocoa, NFS')).toBe('Hot chocolate / cocoa');
+    expect(shortName('Broccoli, cooked, NS as to fat added in cooking')).toBe('Broccoli, cooked');
+    expect(shortName("Pears, raw (Includes foods for USDA's Food Distribution Program)")).toBe(
+      'Pears, raw',
+    );
+  });
+});

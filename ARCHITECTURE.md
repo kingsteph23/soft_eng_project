@@ -90,13 +90,34 @@ Each Django app has the same files: `models.py`, `serializers.py` (request/respo
 Every use case is implemented and tested (`pytest`). The exact request and response formats
 are in the live API docs at <http://localhost:8000/api/docs/> and in `frontend/src/api/types.ts`.
 
-**How the automatic plan is built** (`mealplans/generator.py`): one query loads the candidate
-foods (common everyday USDA foods, plus the user's own), minus anything matching their allergies,
-diets or avoided ingredients; the daily calorie target (maintenance estimate +/- the weight goal,
-never below the calorie floor) is split across the user's meals; each meal is filled with a
-protein, a starch and a vegetable (or fruit/snack), favoring favorite and available foods and
-varying foods more when "trying new foods" matters; portions are sized in grams to hit each
-meal's calories. It is seeded by user and week, so it is reproducible, and runs in about 0.1 s.
+**How the automatic plan is built** (`mealplans/generator.py`, `foods/roles.py`):
+
+1. **What can be planned:** every USDA FNDDS food (foods as people actually eat them) whose
+   category has a *role* in `foods/roles.py`: main dish, protein, grain, vegetable, fruit, dairy,
+   drink, snack or treat, plus the meals it suits. One table of USDA's 172 categories replaces
+   food-by-food lists: about 4,200 foods are eligible. Not planned on purpose: baby food,
+   formula, water, alcohol, fats, sauces, condiments, sugar, diet drinks, powders and USDA recipe
+   parts ("as ingredient", "pie filling"...). The user's own recipes (UC8) and shared recipes
+   are main dishes; favorite and available foods are always eligible. Admins can exclude a single
+   food (`Food.exclude_from_plans`, admin panel).
+2. **Safety (hard rules):** allergies, diets and avoided ingredients are checked against each
+   food's name, category **and ingredient list** (289 dishes hide milk in their ingredients but
+   not their name). Treats only appear in meals where the user adds a Treat group.
+3. **The user's meal structure:** each meal lists food groups with a min-max count, e.g.
+   lunch = Main dish 1-2 + Side 1-2 (Side = vegetable, fruit, grain or dairy). Defaults per meal
+   type live in `DEFAULT_GROUPS`; users change them in the survey or in Settings at any time
+   (`GET/PUT /api/survey/meal-structure/`).
+4. **Score, don't discard:** for each meal about 30 candidate meals are built (counts within the
+   ranges; foods by weighted chance; sides chosen to suit the meal, never two of the same kind or
+   a second starch unless asked) and sized in USDA household portions (half to double a typical
+   portion). Each gets a score: calorie fit, the user's macro ranges, near-typical portions,
+   favorites, variety, protein when muscle matters, and a balanced-meal preference (fat 20-35%,
+   carbs 45-65%, protein 10-35% of calories; a preference, never a rule). A good one is kept.
+5. **The day** is balanced to within about 2% of the calorie target (never below the floor).
+
+Seeded by user and week (reproducible); about 0.17 s per week. A quality report on 20 test users
+(diets, allergies, 1,000-4,100 kcal, custom structures) found no safety or group-range
+violations, every day within 2% of its target, and average days inside the balanced ranges.
 
 **Design-document details covered:** UC4 meal structure with calorie *and* optional
 protein/carbs/fat ranges per meal (the generator resizes foods to fit them); UC6 any food in the

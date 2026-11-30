@@ -12,6 +12,8 @@ import type {
   GoalsPage,
   MealItem,
   MealPlan,
+  MealSlot,
+  MealStructureInfo,
   Paginated,
   Recipe,
   ReferenceItem,
@@ -46,6 +48,11 @@ export const surveyApi = {
   current: () => api<SurveyResponse>('GET', '/survey/'),
   /** UC4 Take Dietary Survey (+ UC3 Select Planning Mode) */
   submit: (answers: SurveyResponse) => api<SurveyResponse>('POST', '/survey/', answers),
+  /** Meal structure (yours, or the standard day) and the food groups to choose from */
+  mealStructure: () => api<MealStructureInfo>('GET', '/survey/meal-structure/'),
+  /** Change the meal structure without retaking the survey; [] = standard day */
+  saveMealStructure: (mealStructure: MealSlot[]) =>
+    api<MealStructureInfo>('PUT', '/survey/meal-structure/', { meal_structure: mealStructure }),
 };
 
 export const foodsApi = {

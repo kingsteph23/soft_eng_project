@@ -1,15 +1,15 @@
 """Controllers for UC3 and UC4. Keep them thin: validate input, call a service, return JSON."""
 
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
-from rest_framework.exceptions import NotFound
+from rest_framework import serializers, status
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.progress.models import GoalType
 
 from . import services
-from .serializers import SurveyResponseSerializer
+from .serializers import MealSlotSerializer, SurveyResponseSerializer
 
 
 class SurveyView(APIView):
@@ -40,3 +40,29 @@ class SurveyView(APIView):
             SurveyResponseSerializer(survey, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class MealStructureSerializer(serializers.Serializer):
+    meal_structure = MealSlotSerializer(many=True)
+
+
+class MealStructureView(APIView):
+    """UC4 meal structure, editable any time from Settings (without retaking the survey)."""
+
+    @extend_schema(responses=dict, summary="Current meal structure (yours or the standard day)")
+    def get(self, request):
+        return Response(services.meal_structure_info(request.user))
+
+    @extend_schema(
+        request=MealStructureSerializer,
+        responses=dict,
+        summary="Change your meal structure (empty list = standard day)",
+    )
+    def put(self, request):
+        serializer = MealStructureSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            services.save_meal_structure(request.user, serializer.validated_data["meal_structure"])
+        except ValueError as error:
+            raise ValidationError({"detail": str(error)}) from error
+        return Response(services.meal_structure_info(request.user))

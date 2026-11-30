@@ -3,9 +3,11 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 
-import { authApi } from '../api/endpoints';
-import type { User } from '../api/types';
+import { authApi, surveyApi } from '../api/endpoints';
+import type { MealSlot, User } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { MealStructureEditor, structureProblem } from '../components/MealStructureEditor';
+import { ErrorMessage, Loading, useLoad } from '../components/ui';
 import { browserTimezone } from '../utils/timezone';
 
 export function SettingsPage() {
@@ -85,6 +87,8 @@ export function SettingsPage() {
         {message && <p className="status">{message}</p>}
       </form>
 
+      {user?.has_completed_survey && <MealStructureCard />}
+
       <form className="card danger-zone" onSubmit={handleDelete}>
         <h2>Delete account</h2>
         <p className="muted">
@@ -111,5 +115,80 @@ export function SettingsPage() {
         </button>
       </form>
     </section>
+  );
+}
+
+/** UC4 meal structure, changed any time without retaking the survey. */
+function MealStructureCard() {
+  const {
+    data: info,
+    setData: setInfo,
+    error,
+    loading,
+  } = useLoad(() => surveyApi.mealStructure(), []);
+  const [draft, setDraft] = useState<MealSlot[] | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  if (loading && !info) return <Loading />;
+  if (!info) return <ErrorMessage error={error} />;
+  const slots = draft ?? info.meal_structure;
+
+  async function save(structure: MealSlot[]) {
+    const problem = structure.length ? structureProblem(structure) : null;
+    if (problem) {
+      setFailure(problem);
+      return;
+    }
+    try {
+      setInfo(await surveyApi.saveMealStructure(structure));
+      setDraft(null);
+      setFailure(null);
+      setMessage(
+        'Saved. New automatic plans use it; to apply it to this week, open the Meal Plan and press Generate week.',
+      );
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : 'Could not save.');
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginTop: '1rem' }}>
+      <div className="row between">
+        <h2 style={{ margin: 0 }}>Meal structure</h2>
+        <span className={info.is_custom ? 'chip green' : 'chip'}>
+          {info.is_custom ? 'Your own meals' : 'Standard day'}
+        </span>
+      </div>
+      <p className="muted small">
+        Which meals you eat, their calories, and what each is made of (for example lunch = 1-2 main
+        dishes + 1-2 sides). Automatic plans follow this.
+      </p>
+      <MealStructureEditor
+        slots={slots}
+        onChange={(next) => {
+          setDraft(next);
+          setMessage(null);
+        }}
+        choices={info}
+      />
+      <ErrorMessage error={failure} />
+      {message && <p className="status">{message}</p>}
+      <div className="row" style={{ marginTop: '0.75rem' }}>
+        <button type="button" disabled={!draft} onClick={() => void save(slots)}>
+          Save meal structure
+        </button>
+        {draft && (
+          <button type="button" className="secondary" onClick={() => setDraft(null)}>
+            Undo changes
+          </button>
+        )}
+        {info.is_custom && (
+          <button type="button" className="ghost" onClick={() => void save([])}>
+            Go back to the standard day
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

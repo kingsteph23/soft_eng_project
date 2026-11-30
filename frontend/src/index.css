@@ -942,3 +942,24 @@ button.choice:hover:not(:disabled) {
     order: 3;
   }
 }
+
+.list.group-rows > li {
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+
+.list.group-rows select {
+  width: auto;
+  flex: 1;
+  margin: 0;
+}
+
+.list.group-rows input[type='number'] {
+  width: 4.5rem;
+  margin: 0;
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--muted);
+}

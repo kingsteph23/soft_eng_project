@@ -5,9 +5,10 @@ import { useNavigate } from 'react-router';
 
 import { ApiError } from '../api/client';
 import { foodsApi, surveyApi } from '../api/endpoints';
-import type { Food, MealSlot, ReferenceItem, SurveyResponse } from '../api/types';
+import type { Food, MealStructureInfo, ReferenceItem, SurveyResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { FoodPicker } from '../components/FoodPicker';
+import { MealStructureEditor, structureProblem } from '../components/MealStructureEditor';
 import { ErrorMessage, Loading } from '../components/ui';
 import {
   cmToFeetInches,
@@ -45,13 +46,6 @@ const PACES = [
   { kcal: 500, rate: '0.45', label: 'Standard' },
 ];
 
-const DEFAULT_SLOTS: MealSlot[] = [
-  { name: 'Breakfast', meal_type: 'breakfast', calories_min: 400, calories_max: 600 },
-  { name: 'Lunch', meal_type: 'lunch', calories_min: 500, calories_max: 800 },
-  { name: 'Dinner', meal_type: 'dinner', calories_min: 500, calories_max: 800 },
-  { name: 'Snack', meal_type: 'snack', calories_min: 100, calories_max: 300 },
-];
-
 const EMPTY: Answers = {
   weight_change_importance: 3,
   muscle_change_importance: 2,
@@ -75,12 +69,6 @@ function rateLabel(kg: string, units: 'imperial' | 'metric') {
   return units === 'metric' ? `${kg} kg` : `${round(num(kg) / 0.45359237, 1)} lb`;
 }
 
-const MACROS = [
-  ['protein_g', 'Protein'],
-  ['carbs_g', 'Carbs'],
-  ['fat_g', 'Fat'],
-] as const;
-
 export function SurveyPage() {
   const { user, refresh } = useAuth();
   const navigate = useNavigate();
@@ -95,6 +83,7 @@ export function SurveyPage() {
   const [allergens, setAllergens] = useState<ReferenceItem[]>([]);
   const [diets, setDiets] = useState<ReferenceItem[]>([]);
   const [customMeals, setCustomMeals] = useState(false);
+  const [structure, setStructure] = useState<MealStructureInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -107,7 +96,12 @@ export function SurveyPage() {
 
   useEffect(() => {
     async function load() {
-      const [a, d] = await Promise.all([foodsApi.allergens(), foodsApi.dietaryRestrictions()]);
+      const [a, d, info] = await Promise.all([
+        foodsApi.allergens(),
+        foodsApi.dietaryRestrictions(),
+        surveyApi.mealStructure(),
+      ]);
+      setStructure(info);
       setAllergens(a);
       setDiets(d);
       let current: SurveyResponse | null = null;
@@ -190,22 +184,7 @@ export function SurveyPage() {
       return 'Choose how fast you want to change your weight.';
     }
     if (step === 1 && answers.weight_direction === 'lose' && lossBlocked) return lossBlocked;
-    if (step === 3 && customMeals) {
-      if (answers.meal_structure.length === 0) return 'Add at least one meal.';
-      const badMacro = answers.meal_structure.find((m) =>
-        MACROS.some(([macro]) => {
-          const low = m[`${macro}_min`];
-          const high = m[`${macro}_max`];
-          return low !== undefined && high !== undefined && low > high;
-        }),
-      );
-      if (badMacro) return `Check "${badMacro.name}": a macro minimum is above its maximum.`;
-      const bad = answers.meal_structure.find(
-        (m) => !m.name.trim() || m.calories_min > m.calories_max,
-      );
-      if (bad)
-        return `Check "${bad.name || 'unnamed meal'}": it needs a name, and min must be below max.`;
-    }
+    if (step === 3 && customMeals) return structureProblem(answers.meal_structure);
     return null;
   }
 
@@ -491,16 +470,19 @@ export function SurveyPage() {
                 on={customMeals}
                 onSelect={() => {
                   setCustomMeals(true);
-                  if (answers.meal_structure.length === 0) set('meal_structure', DEFAULT_SLOTS);
+                  if (answers.meal_structure.length === 0 && structure) {
+                    set('meal_structure', structure.meal_structure);
+                  }
                 }}
                 title="My own meals"
-                text="Choose your meals and a calorie range for each."
+                text="Choose your meals, what each is made of (e.g. 1-2 mains + 1-2 sides) and its calories."
               />
             </div>
             {customMeals && (
-              <MealSlots
+              <MealStructureEditor
                 slots={answers.meal_structure}
                 onChange={(slots) => set('meal_structure', slots)}
+                choices={structure ?? { group_choices: [], default_groups: {}, max_per_group: 3 }}
               />
             )}
           </>
@@ -615,124 +597,6 @@ function FoodList({
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function MealSlots({
-  slots,
-  onChange,
-}: {
-  slots: MealSlot[];
-  onChange: (slots: MealSlot[]) => void;
-}) {
-  function update(i: number, changes: Partial<MealSlot>) {
-    onChange(slots.map((slot, j) => (i === j ? { ...slot, ...changes } : slot)));
-  }
-  return (
-    <div style={{ marginTop: '1rem' }}>
-      {slots.map((slot, i) => (
-        <div className="field-row" key={i} style={{ alignItems: 'end' }}>
-          <label>
-            Meal name
-            <input value={slot.name} onChange={(e) => update(i, { name: e.target.value })} />
-          </label>
-          <label>
-            Type
-            <select
-              value={slot.meal_type ?? 'other'}
-              onChange={(e) => update(i, { meal_type: e.target.value as MealSlot['meal_type'] })}
-            >
-              <option value="breakfast">Breakfast</option>
-              <option value="lunch">Lunch</option>
-              <option value="dinner">Dinner</option>
-              <option value="snack">Snack</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-          <label>
-            Min kcal
-            <input
-              type="number"
-              min={0}
-              value={slot.calories_min}
-              onChange={(e) => update(i, { calories_min: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            Max kcal
-            <input
-              type="number"
-              min={0}
-              value={slot.calories_max}
-              onChange={(e) => update(i, { calories_max: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => onChange(slots.filter((_, j) => j !== i))}
-            >
-              Remove
-            </button>
-          </label>
-          {MACROS.map(([macro, label]) => (
-            <label key={macro}>
-              {label} g (min / max, optional)
-              <span className="row" style={{ flexWrap: 'nowrap' }}>
-                <input
-                  type="number"
-                  min={0}
-                  aria-label={`${slot.name} minimum ${label}`}
-                  value={slot[`${macro}_min`] ?? ''}
-                  onChange={(e) =>
-                    update(i, {
-                      [`${macro}_min`]: e.target.value === '' ? undefined : Number(e.target.value),
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  min={0}
-                  aria-label={`${slot.name} maximum ${label}`}
-                  value={slot[`${macro}_max`] ?? ''}
-                  onChange={(e) =>
-                    update(i, {
-                      [`${macro}_max`]: e.target.value === '' ? undefined : Number(e.target.value),
-                    })
-                  }
-                />
-              </span>
-            </label>
-          ))}
-          <hr
-            style={{ gridColumn: '1 / -1', border: 'none', borderTop: '1px solid var(--border)' }}
-          />
-        </div>
-      ))}
-      <button
-        type="button"
-        className="secondary small"
-        onClick={() =>
-          onChange([
-            ...slots,
-            {
-              name: `Meal ${slots.length + 1}`,
-              meal_type: 'snack',
-              calories_min: 100,
-              calories_max: 300,
-            },
-          ])
-        }
-      >
-        + Add a meal
-      </button>
-      <p className="hint" style={{ marginTop: '0.5rem' }}>
-        Your meals are scaled to reach your daily calorie target, staying inside each range when
-        possible. Macro ranges are optional: automatic plans resize foods to fit them as closely as
-        the foods allow.
-      </p>
     </div>
   );
 }

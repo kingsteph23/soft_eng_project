@@ -61,6 +61,12 @@ def _keyword_pattern(keywords: tuple[str, ...]) -> re.Pattern | None:
     return re.compile(r"\b(?:" + "|".join(words) + r")(?:s|es)?\b")
 
 
+def text_matches_keywords(text: str, keywords) -> bool:
+    """True if the text contains one of the keywords (whole words, plurals included)."""
+    pattern = _keyword_pattern(tuple(keywords))
+    return bool(pattern and pattern.search(text.lower()))
+
+
 def matches_any_keyword(food: Food, keywords) -> bool:
     """True if the food's name or category contains one of the keywords (best effort)."""
     pattern = _keyword_pattern(tuple(keywords))

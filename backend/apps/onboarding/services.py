@@ -96,3 +96,67 @@ def submit_survey(user: User, data: dict) -> SurveyResponse:
         mealplans.get_or_create_week_plan(user, week_start)
     progress.recalculate(user)
     return survey
+
+
+# Calorie share of each meal in the standard day (same as the plan generator's default).
+STANDARD_DAY = [
+    ("Breakfast", "breakfast", 0.25),
+    ("Lunch", "lunch", 0.32),
+    ("Dinner", "dinner", 0.33),
+    ("Snack", "snack", 0.10),
+]
+
+
+def default_meal_structure(user: User) -> list[dict]:
+    """The standard day written out as an editable meal structure: each meal's calorie range
+    (its share of the user's daily target, +/- 15%) and its default groups."""
+    from apps.foods.roles import DEFAULT_GROUPS
+    from apps.progress.services import active_calorie_target
+
+    target = active_calorie_target(user) or 2000
+    meals = []
+    for name, meal_type, share in STANDARD_DAY:
+        kcal = target * share
+        meals.append(
+            {
+                "name": name,
+                "meal_type": meal_type,
+                "calories_min": int(round(kcal * 0.85 / 10) * 10),
+                "calories_max": int(round(kcal * 1.15 / 10) * 10),
+                "groups": [
+                    {"group": group, "min": low, "max": high}
+                    for group, low, high in DEFAULT_GROUPS[meal_type]
+                ],
+            }
+        )
+    return meals
+
+
+def meal_structure_info(user: User) -> dict:
+    """The user's meal structure as the plan generator will use it, plus the choices for an
+    editor: their own (is_custom) or the standard day."""
+    from apps.foods.roles import DEFAULT_GROUPS, GROUPS, MAX_PER_GROUP
+
+    survey = user.survey_responses.order_by("-created_at").first()
+    custom = bool(survey and survey.meal_structure)
+    return {
+        "is_custom": custom,
+        "meal_structure": survey.meal_structure if custom else default_meal_structure(user),
+        "group_choices": [{"value": code, "label": label} for code, label in GROUPS.items()],
+        "default_groups": {
+            meal_type: [{"group": g, "min": low, "max": high} for g, low, high in groups]
+            for meal_type, groups in DEFAULT_GROUPS.items()
+        },
+        "max_per_group": MAX_PER_GROUP,
+    }
+
+
+def save_meal_structure(user: User, meal_structure: list[dict]) -> SurveyResponse:
+    """Change the meal structure without retaking the survey (an empty list = standard day).
+    Applies to plans generated from now on."""
+    survey = user.survey_responses.order_by("-created_at").first()
+    if survey is None:
+        raise ValueError("Take the dietary survey first.")
+    survey.meal_structure = meal_structure
+    survey.save(update_fields=["meal_structure"])
+    return survey

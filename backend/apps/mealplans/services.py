@@ -92,7 +92,14 @@ def generate_week(user: User, week_start: date) -> MealPlan:
             plan=plan, day_of_week=day, position=position, meal_type=slot.meal_type, name=slot.name
         )
         items += [
-            MealItem(meal=meal, food=pick.food, quantity_g=pick.grams, position=i)
+            MealItem(
+                meal=meal,
+                food=pick.food,
+                quantity_g=pick.grams,
+                portion_id=pick.portion_id,
+                from_recipe=pick.recipe,
+                position=i,
+            )
             for i, pick in enumerate(picks)
         ]
     MealItem.objects.bulk_create(items)

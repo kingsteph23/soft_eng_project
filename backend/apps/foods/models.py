@@ -88,6 +88,11 @@ class Food(models.Model):
         help_text="Hidden from search and pickers, but kept so past plans and progress stay "
         "correct. Custom foods are archived instead of deleted.",
     )
+    exclude_from_plans = models.BooleanField(
+        default=False,
+        help_text="Never suggest this food in automatic plans (users can still add it by hand). "
+        "For the odd food whose category would otherwise allow it.",
+    )
     previous_version = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,

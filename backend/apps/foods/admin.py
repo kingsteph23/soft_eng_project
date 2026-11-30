@@ -41,8 +41,10 @@ class FoodAdmin(admin.ModelAdmin):
         "calories_kcal",
         "protein_g",
         "is_archived",
+        "exclude_from_plans",
     ]
-    list_filter = ["source", "usda_data_type", "is_archived"]
+    list_editable = ["exclude_from_plans"]
+    list_filter = ["source", "usda_data_type", "is_archived", "exclude_from_plans", "category"]
     search_fields = ["name", "brand", "fdc_id", "usda_code"]
     raw_id_fields = ["owner", "previous_version"]
     inlines = [FoodPortionInline, FoodIngredientInline, FoodNutrientInline]

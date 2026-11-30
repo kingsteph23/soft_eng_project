@@ -129,8 +129,16 @@ export const DAY_NAMES = [
   'Sunday',
 ];
 
-/** USDA names are long and comma-separated; show the first parts in lists. */
+/**
+ * USDA names are long and comma-separated; show the first parts in lists. USDA's survey codes
+ * (NFS = not further specified, "NS as to ..." = not specified) and program notes are dropped.
+ */
 export function shortName(name: string, parts = 3): string {
-  const pieces = name.split(', ');
-  return pieces.length > parts ? `${pieces.slice(0, parts).join(', ')}…` : name;
+  const clean = name
+    .replace(/ ?\(Includes foods for USDA's Food Distribution Program\)/g, '')
+    .replace(/, NS as to [^,]*/g, '')
+    .replace(/, NFS(?=,|$)/g, '')
+    .replace(/ NFS(?=,|$)/g, '');
+  const pieces = clean.split(', ');
+  return pieces.length > parts ? `${pieces.slice(0, parts).join(', ')}…` : clean;
 }

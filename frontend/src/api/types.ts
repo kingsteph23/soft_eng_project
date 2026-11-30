@@ -30,6 +30,23 @@ export interface ReferenceItem {
   name: string;
 }
 
+/** One kind of food in a meal and how many of it, e.g. Side 1-2. */
+export interface MealGroup {
+  /** main, protein, grain, vegetable, fruit, dairy, side, drink, snack or treat */
+  group: string;
+  min: number;
+  max: number;
+}
+
+/** GET/PUT /api/survey/meal-structure/ */
+export interface MealStructureInfo {
+  is_custom: boolean;
+  meal_structure: MealSlot[];
+  group_choices: { value: string; label: string }[];
+  default_groups: Record<string, MealGroup[]>;
+  max_per_group: number;
+}
+
 export interface MealSlot {
   name: string;
   meal_type?: MealType;
@@ -41,6 +58,8 @@ export interface MealSlot {
   carbs_g_max?: number;
   fat_g_min?: number;
   fat_g_max?: number;
+  /** What the meal is made of; empty = the usual groups for its meal type. */
+  groups?: MealGroup[];
 }
 
 export interface SurveyResponse {

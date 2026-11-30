@@ -4,46 +4,15 @@ from decimal import Decimal
 
 import pytest
 
-from apps.foods.models import Food
 from apps.mealplans.models import MealItem, MealPlan
 from apps.progress.models import Goal, GoalType, MaintenanceEstimate, WeightEntry
 
 pytestmark = pytest.mark.django_db
 
 
-def usda(name, kcal, protein, category, carbs=10, fat=5):
-    return Food.objects.create(
-        source=Food.Source.USDA,
-        name=name,
-        category=category,
-        calories_kcal=kcal,
-        protein_g=protein,
-        carbs_g=carbs,
-        fat_g=fat,
-    )
-
-
 @pytest.fixture
-def foods(db):
-    """A tiny food database with one food for every meal component."""
-    return [
-        usda(
-            "Chicken, broilers or fryers, breast, meat only, cooked, roasted",
-            165,
-            31,
-            "Poultry Products",
-        ),
-        usda("Beans, black, mature seeds, cooked, boiled", 132, 9, "Legumes and Legume Products"),
-        usda(
-            "Rice, white, long-grain, regular, enriched, cooked", 130, 3, "Cereal Grains and Pasta"
-        ),
-        usda("Broccoli, cooked, boiled, drained", 35, 2, "Vegetables and Vegetable Products"),
-        usda("Egg, whole, cooked, scrambled", 149, 10, "Dairy and Egg Products"),
-        usda("Bread, whole-wheat, commercially prepared", 252, 12, "Baked Products"),
-        usda("Bananas, raw", 89, 1, "Fruits and Fruit Juices"),
-        usda("Nuts, almonds, dry roasted", 598, 21, "Nut and Seed Products"),
-        usda("Peanuts, all types, dry-roasted", 585, 24, "Legumes and Legume Products"),
-    ]
+def foods(fndds_foods):
+    return fndds_foods
 
 
 def survey(**changes):
