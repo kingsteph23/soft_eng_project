@@ -1,0 +1,108 @@
+"""UC10-UC14 and the UC5 calorie estimate update."""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.utils import timezone
+
+from apps.progress import services
+from apps.progress.models import Goal, GoalBenefit, GoalProgress, GoalType, MaintenanceEstimate
+from common.weeks import local_today, week_start_of
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def goals(user):
+    MaintenanceEstimate.objects.create(
+        user=user, week_start=week_start_of(local_today(user.timezone)), calories_kcal=2500
+    )
+    return services.save_goals(
+        user,
+        [
+            {"goal_type": GoalType.WEIGHT_CHANGE, "horizon": "long_term", "direction": "maintain"},
+            {"goal_type": GoalType.DAILY_CALORIES, "horizon": "daily", "unit": "kcal"},
+            {"goal_type": GoalType.DAILY_PROTEIN, "horizon": "daily", "unit": "g"},
+        ],
+    )
+
+
+def test_maintenance_estimate_formula():
+    # Mifflin-St Jeor for a 30-year-old man, 80 kg, 180 cm: 1780 kcal resting; x 1.2 sedentary
+    kcal = services.estimate_maintenance_calories(
+        age=30,
+        sex="male",
+        height_cm=Decimal(180),
+        weight_kg=Decimal(80),
+        activity_level="sedentary",
+    )
+    assert kcal == 2136
+
+
+def test_goals_page(auth_client, goals):
+    response = auth_client.get("/api/goals/")
+    assert response.status_code == 200
+    assert response.data["maintenance_calories_kcal"] == 2500
+    assert {g["goal"]["goal_type"] for g in response.data["daily_goals"]} == {
+        "daily_calories",
+        "daily_protein",
+    }
+    assert response.data["random_benefit"] is not None  # seeded by migration
+
+
+def test_record_weight_updates_history_and_progress(auth_client, user, goals):
+    response = auth_client.post("/api/weights/", {"weight_kg": "80.5"}, format="json")
+    assert response.status_code == 201
+    assert auth_client.get("/api/weights/").data[0]["weight_kg"] == "80.50"
+    weight_goal = Goal.objects.get(user=user, goal_type=GoalType.WEIGHT_CHANGE)
+    assert GoalProgress.objects.get(goal=weight_goal).value == Decimal("80.50")
+
+
+def test_update_goals_keeps_history_and_enforces_health_rules(auth_client, user, goals):
+    new = [
+        {
+            "goal_type": "weight_change",
+            "horizon": "long_term",
+            "direction": "lose",
+            "weekly_rate_kg": "1.5",
+            "importance": 4,
+        }
+    ]
+    assert auth_client.put("/api/goals/", {"goals": new}, format="json").status_code == 400
+
+    new[0]["weekly_rate_kg"] = "0.5"
+    response = auth_client.put("/api/goals/", {"goals": new}, format="json")
+    assert response.status_code == 200, response.data
+    active = Goal.objects.filter(user=user, is_active=True)
+    # Calories and protein are always tracked, even if left out.
+    assert {g.goal_type for g in active} == {"weight_change", "daily_calories", "daily_protein"}
+    assert Goal.objects.filter(user=user, is_active=False).count() == 3
+    calories = active.get(goal_type="daily_calories")
+    assert calories.target_value == 2500 - 550
+
+
+def test_calendar_starts_at_account_creation(auth_client, user):
+    days = auth_client.get("/api/calendar/").data["days"]
+    assert len(days) == 1 and days[0]["complete"] is False
+
+
+def test_weekly_estimate_moves_toward_observed_intake(user, monkeypatch):
+    week = week_start_of(local_today(user.timezone)) - timedelta(days=7)
+    MaintenanceEstimate.objects.create(user=user, week_start=week, calories_kcal=2500)
+    # Ate 2000 kcal on 5 days and weight did not change: observed maintenance is 2000.
+    monkeypatch.setattr(
+        "apps.mealplans.services.eaten_totals_by_date",
+        lambda u, s, e: {s + timedelta(days=i): {"calories_kcal": Decimal(2000)} for i in range(5)},
+    )
+    start = timezone.make_aware(timezone.datetime.combine(week, timezone.datetime.min.time()))
+    for offset in (0, 6):
+        user.weight_entries.create(weight_kg=80, recorded_at=start + timedelta(days=offset))
+    new = services.update_maintenance_estimate(user, week)
+    assert new.week_start == week + timedelta(days=7)
+    assert new.calories_kcal == 2500 - 125  # 25% of the 500 kcal gap
+
+
+def test_benefits_cite_sources():
+    assert GoalBenefit.objects.exists()
+    assert all(b.source_url.startswith("https://") for b in GoalBenefit.objects.all())

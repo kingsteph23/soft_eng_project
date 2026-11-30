@@ -3,9 +3,9 @@
 from datetime import date
 
 import pytest
-from django.utils import timezone
 
 from apps.accounts.models import User
+from common.weeks import local_today
 from conftest import TEST_PASSWORD
 
 pytestmark = pytest.mark.django_db
@@ -14,7 +14,9 @@ ADULT_DOB = "1999-05-20"
 
 
 def years_ago(years: int, days_later: int = 0) -> str:
-    today = timezone.localdate()
+    # The app checks age on the user's LOCAL date (default timezone America/New_York), which
+    # differs from the server's UTC date for a few hours each day.
+    today = local_today("America/New_York")
     if (today.month, today.day) == (2, 29):  # keep the helper valid on leap days
         today = today.replace(day=28)
     born = today.replace(year=today.year - years)

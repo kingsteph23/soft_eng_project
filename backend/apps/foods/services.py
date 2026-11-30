@@ -5,11 +5,30 @@ rows. Archived rows are hidden from search and pickers but still shown where the
 used (past plans). Use these helpers for every query so the rule holds everywhere.
 """
 
-from django.db.models import Q, QuerySet
+import re
+from functools import lru_cache
+
+from django.db import transaction
+from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
+from django.db.models.functions import Length
 
 from apps.accounts.models import User
 
-from .models import Food, Recipe
+from .models import Food, FoodPortion, Recipe, RecipeIngredient
+
+NUTRITION_FIELDS = (
+    "calories_kcal",
+    "protein_g",
+    "carbs_g",
+    "fat_g",
+    "fiber_g",
+    "sugar_g",
+    "sodium_mg",
+)
+
+
+class FoodError(ValueError):
+    """A request the user may not make (shown to them as a 400 error)."""
 
 
 def foods_visible_to(user: User, *, include_archived: bool = False) -> QuerySet[Food]:
@@ -30,21 +49,112 @@ def recipes_visible_to(user: User, *, include_archived: bool = False) -> QuerySe
     return recipes if include_archived else recipes.filter(is_archived=False)
 
 
-def search_foods(user: User, query: str, limit: int = 25) -> QuerySet[Food]:
+# --- Keyword matching (allergens, diets, avoided ingredients) ---------------------------------
+
+
+@lru_cache(maxsize=256)
+def _keyword_pattern(keywords: tuple[str, ...]) -> re.Pattern | None:
+    """Whole words with an optional plural: "egg" matches "egg" and "eggs" but not "eggplant"."""
+    words = [re.escape(k.strip().lower()) for k in keywords if k.strip()]
+    if not words:
+        return None
+    return re.compile(r"\b(?:" + "|".join(words) + r")(?:s|es)?\b")
+
+
+def matches_any_keyword(food: Food, keywords) -> bool:
+    """True if the food's name or category contains one of the keywords (best effort)."""
+    pattern = _keyword_pattern(tuple(keywords))
+    if pattern is None:
+        return False
+    return bool(pattern.search(f"{food.name} {food.category}".lower()))
+
+
+# --- Food database (search and details) ------------------------------------------------------
+
+
+def search_foods(
+    user: User, query: str, limit: int = 25, source: str | None = None
+) -> QuerySet[Food]:
     """Food database search, used when browsing foods and when editing a plan (UC7).
 
+    Every word of the query must appear in the name (so "chicken roasted" finds "Chicken,
+    broilers or fryers, breast, meat only, cooked, roasted"). The user's own foods come first,
+    then shorter names, which are usually the plainer, more general foods.
     Performance (4-second NFR): keep the `limit`, search only foods_visible_to(user), and never
     call USDA's web API from a request.
     """
-    raise NotImplementedError("Food database search")
+    foods = foods_visible_to(user)
+    if source in (Food.Source.USDA, Food.Source.CUSTOM):
+        foods = foods.filter(source=source)
+    for word in query.split()[:8]:
+        foods = foods.filter(name__icontains=word)
+    return foods.annotate(
+        mine=Case(
+            When(source=Food.Source.CUSTOM, then=Value(0)),
+            default=Value(1),
+            output_field=IntegerField(),
+        ),
+        name_length=Length("name"),
+    ).order_by("mine", "name_length", "name")[:limit]
 
 
+def count_matches(user: User, query: str, source: str | None = None) -> int:
+    foods = foods_visible_to(user)
+    if source in (Food.Source.USDA, Food.Source.CUSTOM):
+        foods = foods.filter(source=source)
+    for word in query.split()[:8]:
+        foods = foods.filter(name__icontains=word)
+    return foods.count()
+
+
+def get_visible_food(user: User, pk: int) -> Food | None:
+    """One food the user may see (archived ones too: they still appear in past plans)."""
+    return (
+        foods_visible_to(user, include_archived=True)
+        .prefetch_related("portions", "ingredients", "nutrients__nutrient")
+        .filter(pk=pk)
+        .first()
+    )
+
+
+# --- UC8 custom foods --------------------------------------------------------------------------
+
+
+def _save_portions(food: Food, portions: list[dict]) -> None:
+    food.portions.all().delete()
+    FoodPortion.objects.bulk_create(
+        FoodPortion(
+            food=food,
+            description=p["description"],
+            gram_weight=p["gram_weight"],
+            position=p.get("position", i),
+        )
+        for i, p in enumerate(portions)
+    )
+
+
+@transaction.atomic
 def create_custom_food(user: User, data: dict) -> Food:
     """UC8 Save Custom Preset (ingredient): a Food with source=custom and owner=user, plus any
     portions the user defined."""
-    raise NotImplementedError("UC8 Save Custom Preset (ingredient)")
+    portions = data.pop("portions", [])
+    food = Food(source=Food.Source.CUSTOM, owner=user, **data)
+    food.full_clean()
+    food.save()
+    _save_portions(food, portions)
+    return food
 
 
+def _custom_food_in_use(food: Food) -> bool:
+    from apps.mealplans.models import MealItem  # avoid a circular import
+
+    return (
+        MealItem.objects.filter(food=food).exists()
+        or RecipeIngredient.objects.filter(food=food).exists()
+    )
+
+
+@transaction.atomic
 def update_custom_food(user: User, food: Food, data: dict) -> Food:
     """Edit one of the user's custom foods.
 
@@ -52,22 +162,109 @@ def update_custom_food(user: User, food: Food, data: dict) -> Food:
     used in a meal plan or recipe, create a new Food (previous_version=food), archive the old
     one, and return the new one, so days already logged keep their original numbers.
     """
-    raise NotImplementedError("Edit custom food")
+    if food.source != Food.Source.CUSTOM or food.owner_id != user.pk:
+        raise FoodError("You can only edit your own custom foods.")
+    portions = data.pop("portions", None)
+    nutrition_changed = any(
+        field in data and data[field] != getattr(food, field) for field in NUTRITION_FIELDS
+    )
+    if nutrition_changed and _custom_food_in_use(food):
+        new = Food(source=Food.Source.CUSTOM, owner=user, previous_version=food)
+        for field in ("name", "brand", "category", *NUTRITION_FIELDS):
+            setattr(new, field, data.get(field, getattr(food, field)))
+        new.full_clean()
+        new.save()
+        old_portions = [
+            {"description": p.description, "gram_weight": p.gram_weight, "position": p.position}
+            for p in food.portions.all()
+        ]
+        _save_portions(new, portions if portions is not None else old_portions)
+        food.is_archived = True
+        food.save(update_fields=["is_archived", "updated_at"])
+        return new
+    for field, value in data.items():
+        setattr(food, field, value)
+    food.full_clean()
+    food.save()
+    if portions is not None:
+        _save_portions(food, portions)
+    return food
 
 
 def archive_custom_food(user: User, food: Food) -> Food:
     """Hide one of the user's custom foods (instead of deleting it: past plans still use it)."""
-    raise NotImplementedError("Archive custom food")
+    if food.source != Food.Source.CUSTOM or food.owner_id != user.pk:
+        raise FoodError("You can only remove your own custom foods.")
+    food.is_archived = True
+    food.save(update_fields=["is_archived", "updated_at"])
+    return food
 
 
+# --- UC8 recipes ------------------------------------------------------------------------------
+
+
+def recipe_nutrition(recipe: Recipe) -> dict:
+    """Totals for the whole recipe and per serving, computed from its ingredients."""
+    totals = dict.fromkeys(("calories_kcal", "protein_g", "carbs_g", "fat_g"), 0.0)
+    for line in recipe.ingredients.all():
+        for field in totals:
+            value = getattr(line.food, field)
+            if value is not None:
+                totals[field] += float(value) * float(line.quantity_g) / 100
+    servings = max(recipe.servings, 1)
+    return {
+        "total": {k: round(v, 1) for k, v in totals.items()},
+        "per_serving": {k: round(v / servings, 1) for k, v in totals.items()},
+    }
+
+
+@transaction.atomic
 def save_recipe(user: User, data: dict, recipe: Recipe | None = None) -> Recipe:
     """UC8 Save Custom Preset (meal): create or update one of the user's own recipes and its
     ingredients. Only foods from foods_visible_to(user) may be used. Users can never edit a
     shared recipe (is_shared); only administrators can, in the admin panel. Shared recipes
     should use USDA foods only."""
-    raise NotImplementedError("UC8 Save Custom Preset (meal)")
+    if recipe is not None and (recipe.is_shared or recipe.owner_id != user.pk):
+        raise FoodError("You can only edit your own recipes.")
+    ingredients = data.pop("ingredients", [])
+    if not ingredients:
+        raise FoodError("A recipe needs at least one ingredient.")
+    visible_ids = set(
+        foods_visible_to(user, include_archived=True)
+        .filter(pk__in=[line["food"].pk for line in ingredients])
+        .values_list("pk", flat=True)
+    )
+    for line in ingredients:
+        if line["food"].pk not in visible_ids:
+            raise FoodError(f"Unknown food: {line['food'].pk}.")
+
+    if recipe is None:
+        recipe = Recipe(owner=user, is_shared=False)
+    for field, value in data.items():
+        setattr(recipe, field, value)
+    recipe.full_clean()
+    recipe.save()
+    recipe.ingredients.all().delete()
+    RecipeIngredient.objects.bulk_create(
+        RecipeIngredient(
+            recipe=recipe,
+            food=line["food"],
+            quantity_g=line["quantity_g"],
+            # A portion only makes sense for its own food.
+            portion=line.get("portion")
+            if line.get("portion") and line["portion"].food_id == line["food"].pk
+            else None,
+            position=line.get("position", i),
+        )
+        for i, line in enumerate(ingredients)
+    )
+    return recipe
 
 
 def archive_recipe(user: User, recipe: Recipe) -> Recipe:
     """Hide one of the user's own recipes."""
-    raise NotImplementedError("Archive recipe")
+    if recipe.is_shared or recipe.owner_id != user.pk:
+        raise FoodError("You can only remove your own recipes.")
+    recipe.is_archived = True
+    recipe.save(update_fields=["is_archived", "updated_at"])
+    return recipe

@@ -22,6 +22,8 @@ class DayTotalsSerializer(serializers.Serializer):
 
 
 class MealItemSerializer(serializers.ModelSerializer):
+    # Writable on UC7 edits: an item sent back with its id keeps its checked-off state.
+    id = serializers.IntegerField(required=False)
     food = FoodSerializer(read_only=True)
     food_id = serializers.PrimaryKeyRelatedField(
         source="food", queryset=Food.objects.all(), write_only=True
@@ -29,7 +31,7 @@ class MealItemSerializer(serializers.ModelSerializer):
     portion_id = serializers.PrimaryKeyRelatedField(
         source="portion", queryset=FoodPortion.objects.all(), allow_null=True, required=False
     )
-    from_recipe_id = serializers.IntegerField(read_only=True, allow_null=True)
+    from_recipe_id = serializers.IntegerField(required=False, allow_null=True)
     checked = serializers.BooleanField(read_only=True, help_text="True when checked_at is set.")
 
     class Meta:
@@ -45,16 +47,16 @@ class MealItemSerializer(serializers.ModelSerializer):
             "checked",
             "checked_at",
         ]
-        read_only_fields = ["id", "checked", "checked_at"]
+        read_only_fields = ["checked", "checked_at"]
 
 
 class MealSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(required=False)
     items = MealItemSerializer(many=True)
 
     class Meta:
         model = Meal
         fields = ["id", "day_of_week", "position", "meal_type", "name", "items"]
-        read_only_fields = ["id"]
 
 
 class MealPlanSerializer(serializers.ModelSerializer):
@@ -70,7 +72,7 @@ class MealPlanSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(DayTotalsSerializer(many=True))
     def get_daily_totals(self, plan: MealPlan):
-        return services.daily_totals(plan)
+        return DayTotalsSerializer(services.daily_totals(plan), many=True).data
 
 
 class ApplyWeeklyPresetSerializer(serializers.Serializer):

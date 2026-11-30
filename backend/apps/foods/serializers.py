@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .models import (
@@ -99,6 +100,10 @@ class RecipeSerializer(serializers.ModelSerializer):
     """UC8 custom meal / Recipe Database entry. `is_shared` = written by an administrator."""
 
     ingredients = RecipeIngredientSerializer(many=True)
+    nutrition = serializers.SerializerMethodField(
+        help_text="Computed from the ingredients: {total: {...}, per_serving: {...}}, each with "
+        "calories_kcal, protein_g, carbs_g, fat_g."
+    )
 
     class Meta:
         model = Recipe
@@ -109,11 +114,18 @@ class RecipeSerializer(serializers.ModelSerializer):
             "servings",
             "prep_time_minutes",
             "ingredients",
+            "nutrition",
             "is_shared",
             "is_archived",
             "created_at",
         ]
         read_only_fields = ["id", "is_shared", "is_archived", "created_at"]
+
+    @extend_schema_field(serializers.DictField())
+    def get_nutrition(self, recipe: Recipe) -> dict:
+        from .services import recipe_nutrition  # avoid a circular import
+
+        return recipe_nutrition(recipe)
 
 
 class AllergenSerializer(serializers.ModelSerializer):

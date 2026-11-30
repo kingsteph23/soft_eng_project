@@ -1,12 +1,16 @@
-"""Controllers for the food database, recipes (UC8) and the survey's reference lists."""
+"""Controllers for the food database, recipes (UC8) and the survey's reference lists.
+Thin: validate input, call a service, return the serializer's output."""
 
+from django.db.models import Prefetch
 from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import status
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.stubs import not_implemented
-
-from .models import Allergen, DietaryRestriction
+from . import services
+from .models import Allergen, DietaryRestriction, Food, Recipe, RecipeIngredient
 from .serializers import (
     AllergenSerializer,
     CustomFoodSerializer,
@@ -16,19 +20,53 @@ from .serializers import (
     RecipeSerializer,
 )
 
+SEARCH_LIMIT = 25
+
+
+def _service(call):
+    """Run a service and turn its FoodError into a 400 response with the message."""
+    try:
+        return call()
+    except services.FoodError as error:
+        raise ValidationError({"detail": str(error)}) from error
+
+
+def _own_custom_food(request, pk: int) -> Food:
+    food = Food.objects.filter(pk=pk, source=Food.Source.CUSTOM, owner=request.user).first()
+    if food is None:
+        raise NotFound("Custom food not found.")
+    return food
+
+
+def _recipes(request):
+    lines = RecipeIngredient.objects.select_related("food").order_by("position", "id")
+    return services.recipes_visible_to(request.user, include_archived=True).prefetch_related(
+        Prefetch("ingredients", queryset=lines)
+    )
+
 
 class FoodListView(APIView):
     @extend_schema(
         parameters=[
-            OpenApiParameter("search", str, description="Part of the food name"),
+            OpenApiParameter("search", str, description="Words in the food name"),
             OpenApiParameter("source", str, enum=["usda", "custom"]),
         ],
         responses=FoodSerializer(many=True),
         summary="Browse and search the food database",
     )
     def get(self, request):
-        """USDA foods plus the user's own custom foods. Calls services.search_foods."""
-        return not_implemented("Food database search")
+        """USDA foods plus the user's own custom foods, best matches first (at most 25)."""
+        query = request.query_params.get("search", "").strip()
+        source = request.query_params.get("source")
+        foods = services.search_foods(request.user, query, SEARCH_LIMIT, source)
+        return Response(
+            {
+                "count": services.count_matches(request.user, query, source),
+                "next": None,
+                "previous": None,
+                "results": FoodSerializer(foods, many=True).data,
+            }
+        )
 
     @extend_schema(
         request=CustomFoodSerializer,
@@ -37,7 +75,12 @@ class FoodListView(APIView):
     )
     def post(self, request):
         """Create a custom food. Calls services.create_custom_food."""
-        return not_implemented("UC8 Save Custom Preset (ingredient)")
+        serializer = CustomFoodSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        food = _service(
+            lambda: services.create_custom_food(request.user, dict(serializer.validated_data))
+        )
+        return Response(CustomFoodSerializer(food).data, status=status.HTTP_201_CREATED)
 
 
 class FoodDetailView(APIView):
@@ -46,7 +89,10 @@ class FoodDetailView(APIView):
         summary="One food with its portions, ingredients and all nutrients",
     )
     def get(self, request, pk: int):
-        return not_implemented("Food details")
+        food = services.get_visible_food(request.user, pk)
+        if food is None:
+            raise NotFound("Food not found.")
+        return Response(FoodDetailSerializer(food).data)
 
     @extend_schema(
         request=CustomFoodSerializer,
@@ -55,12 +101,20 @@ class FoodDetailView(APIView):
     )
     def put(self, request, pk: int):
         """Calls services.update_custom_food."""
-        return not_implemented("Edit custom food")
+        food = _own_custom_food(request, pk)
+        serializer = CustomFoodSerializer(food, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        food = _service(
+            lambda: services.update_custom_food(request.user, food, dict(serializer.validated_data))
+        )
+        return Response(CustomFoodSerializer(food).data)
 
     @extend_schema(responses={204: None}, summary="Archive one of your custom foods")
     def delete(self, request, pk: int):
         """Archives (hides) instead of deleting. Calls services.archive_custom_food."""
-        return not_implemented("Archive custom food")
+        food = _own_custom_food(request, pk)
+        _service(lambda: services.archive_custom_food(request.user, food))
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class RecipeListView(APIView):
@@ -70,7 +124,10 @@ class RecipeListView(APIView):
         summary="Recipe Database: shared recipes plus your own",
     )
     def get(self, request):
-        return not_implemented("Recipe Database (browse)")
+        recipes = _recipes(request).filter(is_archived=False)
+        for word in request.query_params.get("search", "").split()[:8]:
+            recipes = recipes.filter(name__icontains=word)
+        return Response(RecipeSerializer(recipes[:100], many=True).data)
 
     @extend_schema(
         request=RecipeSerializer,
@@ -79,28 +136,50 @@ class RecipeListView(APIView):
     )
     def post(self, request):
         """Calls services.save_recipe."""
-        return not_implemented("UC8 Save Custom Preset (meal)")
+        serializer = RecipeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        recipe = _service(
+            lambda: services.save_recipe(request.user, dict(serializer.validated_data))
+        )
+        return Response(
+            RecipeSerializer(_recipes(request).get(pk=recipe.pk)).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class RecipeDetailView(APIView):
+    def _get(self, request, pk: int) -> Recipe:
+        recipe = _recipes(request).filter(pk=pk).first()
+        if recipe is None:
+            raise NotFound("Recipe not found.")
+        return recipe
+
     @extend_schema(responses=RecipeSerializer)
     def get(self, request, pk: int):
-        return not_implemented("Recipe details")
+        return Response(RecipeSerializer(self._get(request, pk)).data)
 
     @extend_schema(request=RecipeSerializer, responses=RecipeSerializer)
     def put(self, request, pk: int):
         """Only your own recipes. Calls services.save_recipe."""
-        return not_implemented("UC8 Save Custom Preset (edit meal)")
+        recipe = self._get(request, pk)
+        serializer = RecipeSerializer(recipe, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        _service(
+            lambda: services.save_recipe(request.user, dict(serializer.validated_data), recipe)
+        )
+        return Response(RecipeSerializer(self._get(request, pk)).data)
 
     @extend_schema(responses={204: None})
     def delete(self, request, pk: int):
         """Archives your own recipe. Calls services.archive_recipe."""
-        return not_implemented("Archive recipe")
+        recipe = self._get(request, pk)
+        _service(lambda: services.archive_recipe(request.user, recipe))
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema(summary="Allergens to choose from in the survey (UC4)")
 class AllergenListView(ListAPIView):
-    """Implemented: a fixed reference list, maintained by administrators."""
+    """A fixed reference list, maintained by administrators."""
 
     queryset = Allergen.objects.all()
     serializer_class = AllergenSerializer
@@ -109,7 +188,7 @@ class AllergenListView(ListAPIView):
 
 @extend_schema(summary="Dietary restrictions to choose from in the survey (UC4)")
 class DietaryRestrictionListView(ListAPIView):
-    """Implemented: a fixed reference list, maintained by administrators."""
+    """A fixed reference list, maintained by administrators."""
 
     queryset = DietaryRestriction.objects.all()
     serializer_class = DietaryRestrictionSerializer
