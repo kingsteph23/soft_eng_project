@@ -71,7 +71,8 @@ USDA foods once (section 5), then create the demo account, which has three weeks
 docker compose exec backend python manage.py seed_demo
 ```
 Log in at <http://localhost:5173> with the email and password it prints. Running it again resets
-the demo account. To show the weekly update (UC5) without waiting for Monday, prepare next
+the demo account. It only runs in development: the demo password is public, so it refuses
+to run on a production server. To show the weekly update (UC5) without waiting for Monday, prepare next
 week for the demo account now:
 ```powershell
 docker compose exec backend python manage.py run_weekly_update --user demo@mealprep.test
@@ -122,16 +123,17 @@ icon to free memory.
 ## 5. USDA food data
 
 The food database is USDA FoodData Central (public domain), imported into MySQL so the app never
-calls USDA's servers during a request. Download the **CSV** versions of **SR Legacy** (~6.7 MB) and
-**FNDDS / Survey Foods** (~200 MB) from <https://fdc.nal.usda.gov/download-datasets>, put the .zip
-files in `data/fdc/`, then import SR Legacy **first** (FNDDS ingredient lists point to its foods),
-using the file names you downloaded:
+calls USDA's servers during a request. Download the **CSV** versions of **SR Legacy** (about 6 MB, 7,800 basic foods) and **FNDDS /
+Survey Foods** (about 3 MB, 5,400 dishes with ingredient lists) from
+<https://fdc.nal.usda.gov/download-datasets>, put the .zip files in `data/fdc/` (not uploaded to
+GitHub), then import SR Legacy **first** (FNDDS ingredient lists point to its foods). Each
+import takes a few seconds:
 
 ```powershell
 docker compose exec backend python manage.py import_fdc /data/fdc/FoodData_Central_sr_legacy_food_csv_2018-04.zip
 ```
 ```powershell
-docker compose exec backend python manage.py import_fdc /data/fdc/<fndds file name>.zip
+docker compose exec backend python manage.py import_fdc /data/fdc/FoodData_Central_survey_food_csv_2024-10-31.zip
 ```
 
 What is kept from each food, and why, is in ARCHITECTURE.md ("What is taken from USDA").

@@ -902,6 +902,9 @@ button.link:hover:not(:disabled) {
 button.choice {
   display: grid;
   gap: 0.25rem;
+  justify-content: stretch;
+  justify-items: start;
+  align-content: start;
   text-align: left;
   color: var(--text);
   font-weight: 400;

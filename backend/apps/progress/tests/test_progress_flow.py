@@ -106,3 +106,34 @@ def test_weekly_estimate_moves_toward_observed_intake(user, monkeypatch):
 def test_benefits_cite_sources():
     assert GoalBenefit.objects.exists()
     assert all(b.source_url.startswith("https://") for b in GoalBenefit.objects.all())
+
+
+@pytest.mark.parametrize(
+    ("sex", "pregnant", "born", "iron", "calcium"),
+    [
+        ("female", False, (1990, 1, 1), 18, 1000),  # 19-50
+        ("female", False, (2008, 6, 1), 15, 1300),  # 18: NIH's 14-18 group
+        ("male", False, (1950, 1, 1), 8, 1200),  # 71+
+        ("female", True, (1990, 1, 1), 27, 1000),  # higher of pregnancy (27) and lactation (9)
+        ("unspecified", False, (1990, 1, 1), 18, 1000),  # higher of male (8) and female (18)
+    ],
+)
+def test_vitamin_targets_follow_nih_by_age_and_sex(user, sex, pregnant, born, iron, calcium):
+    from datetime import date
+
+    from apps.onboarding.models import SurveyResponse
+
+    user.date_of_birth = date(*born)
+    user.save()
+    SurveyResponse.objects.create(
+        user=user,
+        sex=sex,
+        height_cm=165,
+        weight_kg=60,
+        activity_level="light",
+        planning_mode="manual",
+        pregnant_or_breastfeeding=pregnant,
+    )
+    targets = services.nutrient_targets_for(user, date(2026, 11, 30))
+    assert len(targets) == 16
+    assert targets[1089] == iron and targets[1087] == calcium

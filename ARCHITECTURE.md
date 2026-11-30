@@ -98,6 +98,14 @@ protein, a starch and a vegetable (or fruit/snack), favoring favorite and availa
 varying foods more when "trying new foods" matters; portions are sized in grams to hit each
 meal's calories. It is seeded by user and week, so it is reproducible, and runs in about 0.1 s.
 
+**Design-document details covered:** UC4 meal structure with calorie *and* optional
+protein/carbs/fat ranges per meal (the generator resizes foods to fit them); UC6 any food in the
+plan opens its details, including a USDA dish's ingredients; UC7 reorder meals (▲▼), insert a
+recipe or a weekly preset; UC12 goals and their importance, plus the user's own calorie and
+protein targets (or the recommended ones, which then follow the weekly estimate); UC14 weight
+with a date of entry; state diagram "New Plan" = an empty week offers *Generate automatically /
+Use a weekly preset / Start blank* (`POST /api/meal-plans/{id}/generate/`).
+
 **Calorie estimate:** Mifflin-St Jeor resting energy x an activity factor (1.2 to 1.9), at the
 survey (UC4). Every Monday (UC5) it moves 25% of the way toward the maintenance observed from
 eaten calories and weight change (7,700 kcal per kg), by at most 150 kcal, and only with enough
@@ -253,7 +261,10 @@ them; the frontend only explains them. Change a value only with a new source.
 | No weight loss when underweight | BMI below **18.5** | [CDC adult BMI](https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html) | `health.weight_loss_blocked_reason()` |
 | No weight loss when pregnant or breastfeeding | survey answer | general clinical guidance (talk to a provider) | `health.weight_loss_blocked_reason()` |
 | Protein for muscle goals | **1.4-2.0 g/kg/day** (RDA 0.8 for everyone) | [ISSN position stand](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5477153/) | plan generation, goal targets |
-| Vitamin targets and upper limits | by sex, age and life stage | [NIH ODS fact sheets](https://ods.od.nih.gov/factsheets/list-VitaminsMinerals/) | `NutrientTarget` table |
+| Recommended calorie change (UC12) | a **250 or 500 kcal/day** deficit or surplus as the starting suggestion | team decision (500 kcal/day is about 1 lb a week) | `progress.services.calorie_target()` |
+| A user's own calorie target | at least the calorie floor and no deficit beyond **990 kcal/day** (= 0.9 kg/week); no deficit at all when weight loss is not allowed; at most +1,000 kcal | the rules above | `health.calorie_target_limits()`, UC12 |
+| A user's own protein target | **0.8-3.1 g/kg/day** | RDA; ISSN (2.3-3.1 g/kg of lean mass during a deficit) | `health.protein_target_limits()`, UC12 |
+| Vitamin and mineral targets | 16 nutrients, by sex and age (18, 19-30/50, 51-70, 71+), pregnancy and lactation; the higher value when the survey cannot tell which applies | [NIH ODS fact sheets](https://ods.od.nih.gov/factsheets/list-VitaminsMinerals/) (RDA or AI tables) | `NutrientTarget` rows (migration `progress/0004`); upper limits not entered yet |
 | Disclaimers | "not medical advice" on every page; allergen filtering is best effort | | frontend footer and registration page; survey and food pages |
 
 ## 8. Non-functional requirement: every action within 4 seconds

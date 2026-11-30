@@ -400,24 +400,39 @@ def record_weight(user: User, weight_kg: Decimal, recorded_at: datetime | None =
 # --- UC13 Recalculate Progress --------------------------------------------------------------
 
 
+def nutrient_targets_for(user: User, day: date) -> dict[int, Decimal]:
+    """The user's daily target for each tracked vitamin and mineral (NIH ODS, by age and sex).
+
+    The survey asks "pregnant or breastfeeding" as one question, so for those users the higher
+    of the pregnancy and lactation values is used; for "prefer not to say", the higher of the
+    male and female values. Either way a target is never set too low.
+    """
+    survey = latest_survey(user)
+    if survey is None or user.date_of_birth is None:
+        return {}
+    age = age_on(user.date_of_birth, day)
+    if survey.sex == "female" and survey.pregnant_or_breastfeeding:
+        groups = {"sex": "female", "life_stage__in": ("pregnant", "lactating")}
+    elif survey.sex in ("female", "male"):
+        groups = {"sex": survey.sex, "life_stage": "general"}
+    else:
+        groups = {"life_stage": "general"}
+    targets: dict[int, Decimal] = {}
+    for row in NutrientTarget.objects.filter(age_min__lte=age, **groups):
+        if row.age_max is None or age <= row.age_max:
+            current = targets.get(row.nutrient_usda_id, Decimal(0))
+            targets[row.nutrient_usda_id] = max(current, row.daily_target)
+    return targets
+
+
 def _nutrient_percent(user: User, eaten_nutrients: dict[int, Decimal], day: date):
     """Average % of the daily vitamin and mineral targets reached (each capped at 100%), or
-    None when no NutrientTarget rows apply to this user (reference data not entered yet)."""
-    survey = latest_survey(user)
-    if survey is None or survey.sex not in ("female", "male") or user.date_of_birth is None:
-        return None
-    age = age_on(user.date_of_birth, day)
-    stage = "general"
-    targets = NutrientTarget.objects.filter(sex=survey.sex, age_min__lte=age, life_stage=stage)
-    targets = [t for t in targets if t.age_max is None or age <= t.age_max]
-    if not targets:
-        return None
+    None when no targets apply to this user."""
+    targets = nutrient_targets_for(user, day)
     percents = [
-        min(
-            Decimal(100), eaten_nutrients.get(t.nutrient_usda_id, Decimal(0)) * 100 / t.daily_target
-        )
-        for t in targets
-        if t.daily_target
+        min(Decimal(100), eaten_nutrients.get(nutrient, Decimal(0)) * 100 / target)
+        for nutrient, target in targets.items()
+        if target
     ]
     return _q(sum(percents) / len(percents)) if percents else None
 
