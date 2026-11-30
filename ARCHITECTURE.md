@@ -131,7 +131,7 @@ are in the live API docs at <http://localhost:8000/api/docs/> and in `frontend/s
 
 Seeded by user and week (reproducible); about 0.17 s per week. A quality report on 20 test users
 (diets, allergies, 1,000-4,100 kcal, custom structures) found no safety or group-range
-violations, every day within 2% of its target, and average days inside the balanced ranges.
+violations, every day within about 3% of its target, and average days inside the balanced ranges.
 
 **Design-document details covered:** UC4 meal structure with calorie *and* optional
 protein/carbs/fat ranges per meal (the generator resizes foods to fit them); UC6 any food in the
