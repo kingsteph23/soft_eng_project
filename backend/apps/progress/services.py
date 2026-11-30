@@ -425,6 +425,38 @@ def nutrient_targets_for(user: User, day: date) -> dict[int, Decimal]:
     return targets
 
 
+def vitamin_breakdown(user: User, day: date) -> list[dict]:
+    """UC10: each vitamin and mineral eaten on `day` against the user's target, lowest
+    percentage first (so the gaps show at the top). Only checked-off foods count."""
+    from apps.mealplans.services import eaten_micronutrients  # avoid a circular import
+
+    targets = nutrient_targets_for(user, day)
+    if not targets:
+        return []
+    eaten = eaten_micronutrients(user, day)
+    names = {
+        row["nutrient_usda_id"]: (row["nutrient_name"], row["unit"])
+        for row in NutrientTarget.objects.filter(nutrient_usda_id__in=targets).values(
+            "nutrient_usda_id", "nutrient_name", "unit"
+        )
+    }
+    rows = []
+    for nutrient, target in targets.items():
+        amount = eaten.get(nutrient, Decimal(0))
+        name, unit = names[nutrient]
+        rows.append(
+            {
+                "nutrient_usda_id": nutrient,
+                "name": name,
+                "unit": unit,
+                "eaten": _q(amount),
+                "target": _q(target),
+                "percent": _q(min(Decimal(100), amount * 100 / target)) if target else None,
+            }
+        )
+    return sorted(rows, key=lambda r: (r["percent"] or 0, r["name"]))
+
+
 def _nutrient_percent(user: User, eaten_nutrients: dict[int, Decimal], day: date):
     """Average % of the daily vitamin and mineral targets reached (each capped at 100%), or
     None when no targets apply to this user."""
@@ -539,6 +571,7 @@ def goals_page(user: User) -> dict:
         "random_benefit": random.choice(benefits) if benefits else None,
         **target_limits(user),
         "weight_loss_blocked_reason": weight_loss_blocked(user),
+        "vitamins": vitamin_breakdown(user, today),
     }
 
 

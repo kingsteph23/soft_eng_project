@@ -249,6 +249,17 @@ export interface GoalsPage {
   protein_target: TargetLimits;
   /** Why weight loss is not available (underweight, pregnancy), or null. */
   weight_loss_blocked_reason: string | null;
+  /** Today's vitamins and minerals one by one, lowest percentage first. */
+  vitamins: NutrientProgress[];
+}
+
+export interface NutrientProgress {
+  nutrient_usda_id: number;
+  name: string;
+  unit: string;
+  eaten: string;
+  target: string;
+  percent: string | null;
 }
 
 export interface TargetLimits {

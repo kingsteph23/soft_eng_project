@@ -8,6 +8,7 @@ import type {
   GoalProgress,
   GoalType,
   GoalsPage as GoalsData,
+  NutrientProgress,
   WeightEntry,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -61,7 +62,7 @@ export function GoalsPage() {
             <h2>Today</h2>
             {data.daily_goals.length === 0 && <p className="muted">No daily goals yet.</p>}
             {data.daily_goals.map((row) => (
-              <GoalRow key={row.goal.id} row={row} units={units} />
+              <GoalRow key={row.goal.id} row={row} units={units} vitamins={data.vitamins} />
             ))}
           </div>
           <div className="card">
@@ -122,7 +123,16 @@ export function GoalsPage() {
   );
 }
 
-function GoalRow({ row, units }: { row: GoalProgress; units: UnitSystem }) {
+function GoalRow({
+  row,
+  units,
+  vitamins = [],
+}: {
+  row: GoalProgress;
+  units: UnitSystem;
+  vitamins?: NutrientProgress[];
+}) {
+  const [open, setOpen] = useState(false);
   const { goal } = row;
   const value = num(row.value);
   const target = goal.target_value === null ? null : num(goal.target_value);
@@ -177,6 +187,47 @@ function GoalRow({ row, units }: { row: GoalProgress; units: UnitSystem }) {
         {text}
       </div>
       {bar && <ProgressBar value={bar.value} max={bar.max} />}
+      {goal.goal_type === 'daily_vitamins' && vitamins.length > 0 && (
+        <>
+          <button
+            type="button"
+            className="ghost small"
+            style={{ marginTop: '0.4rem', paddingLeft: 0 }}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? '▾ Hide breakdown' : `▸ Show all ${vitamins.length} vitamins and minerals`}
+          </button>
+          {open && <VitaminBreakdown vitamins={vitamins} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Each vitamin and mineral eaten today against the NIH target, lowest first. */
+function VitaminBreakdown({ vitamins }: { vitamins: NutrientProgress[] }) {
+  const low = vitamins.filter((v) => num(v.percent) < 50).length;
+  return (
+    <div style={{ marginTop: '0.5rem' }}>
+      <p className="muted small" style={{ margin: '0 0 0.5rem' }}>
+        From the foods you checked off today. Targets are NIH daily recommendations for your age and
+        sex.{low > 0 && ` ${low} below half of the target so far.`}
+      </p>
+      <ul className="list vitamins">
+        {vitamins.map((v) => (
+          <li key={v.nutrient_usda_id}>
+            <span className="vitamin-name">{v.name}</span>
+            <span className="vitamin-bar">
+              <ProgressBar value={num(v.percent)} max={100} />
+            </span>
+            <span className="macro vitamin-amount">
+              {round(num(v.eaten), num(v.target) < 10 ? 1 : 0)} / {round(num(v.target), 1)} {v.unit}{' '}
+              · <b>{round(num(v.percent))}%</b>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

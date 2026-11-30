@@ -67,6 +67,15 @@ class TargetLimitsSerializer(serializers.Serializer):
     max = serializers.IntegerField(allow_null=True)
 
 
+class NutrientProgressSerializer(serializers.Serializer):
+    nutrient_usda_id = serializers.IntegerField()
+    name = serializers.CharField()
+    unit = serializers.CharField()
+    eaten = serializers.DecimalField(max_digits=12, decimal_places=2)
+    target = serializers.DecimalField(max_digits=12, decimal_places=2)
+    percent = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+
+
 class GoalsPageSerializer(serializers.Serializer):
     """UC10: everything the goals page shows, in one response (one request keeps it fast)."""
 
@@ -79,6 +88,8 @@ class GoalsPageSerializer(serializers.Serializer):
     calorie_target = TargetLimitsSerializer()
     protein_target = TargetLimitsSerializer()
     weight_loss_blocked_reason = serializers.CharField(allow_null=True)
+    # UC10: today's vitamins and minerals, one by one (lowest percentage first).
+    vitamins = NutrientProgressSerializer(many=True)
 
 
 class UpdateGoalsSerializer(serializers.Serializer):

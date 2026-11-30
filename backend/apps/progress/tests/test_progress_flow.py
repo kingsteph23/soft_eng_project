@@ -137,3 +137,34 @@ def test_vitamin_targets_follow_nih_by_age_and_sex(user, sex, pregnant, born, ir
     targets = services.nutrient_targets_for(user, date(2026, 11, 30))
     assert len(targets) == 16
     assert targets[1089] == iron and targets[1087] == calcium
+
+
+def test_goals_page_lists_each_vitamin_lowest_first(auth_client, user, goals):
+
+    from apps.foods.models import Food, FoodNutrient, Nutrient
+    from apps.mealplans.models import Meal, MealItem, MealPlan
+    from apps.onboarding.models import SurveyResponse
+
+    SurveyResponse.objects.create(
+        user=user,
+        sex="male",
+        height_cm=180,
+        weight_kg=80,
+        activity_level="light",
+        planning_mode="manual",
+    )
+    vitamin_c = Nutrient.objects.create(usda_id=1162, name="Vitamin C", unit_name="MG")
+    orange = Food.objects.create(source=Food.Source.USDA, name="Orange", calories_kcal=47)
+    FoodNutrient.objects.create(food=orange, nutrient=vitamin_c, amount=Decimal("53.2"))
+    today = local_today(user.timezone)
+    plan = MealPlan.objects.create(user=user, week_start=week_start_of(today))
+    meal = Meal.objects.create(plan=plan, day_of_week=today.weekday(), name="Snack")
+    item = MealItem.objects.create(meal=meal, food=orange, quantity_g=100)
+    auth_client.post(f"/api/meal-items/{item.pk}/check/", {"checked": True}, format="json")
+
+    vitamins = auth_client.get("/api/goals/").json()["vitamins"]
+    assert len(vitamins) == 16
+    c = next(v for v in vitamins if v["name"] == "Vitamin C")
+    assert c["eaten"] == "53.20" and c["target"] == "90.00" and c["percent"] == "59.11"
+    percents = [float(v["percent"]) for v in vitamins]
+    assert percents == sorted(percents)  # lowest first
