@@ -510,12 +510,12 @@ function EditGoals({
               <select value={pace} onChange={(e) => setPace(Number(e.target.value))}>
                 {PACES.map((p) => (
                   <option key={p.kcal} value={p.kcal}>
-                    {p.label}: {p.kcal} kcal a day {direction === 'lose' ? 'below' : 'above'}{' '}
-                    maintenance (about{' '}
+                    {p.label} ({direction === 'lose' ? '-' : '+'}
+                    {p.kcal} kcal/day, ~
                     {units === 'metric'
                       ? `${rateFor(p.kcal)} kg`
-                      : `${round(num(rateFor(p.kcal)) / 0.45359237, 1)} lb`}{' '}
-                    a week)
+                      : `${round(num(rateFor(p.kcal)) / 0.45359237, 1)} lb`}
+                    /wk)
                   </option>
                 ))}
               </select>

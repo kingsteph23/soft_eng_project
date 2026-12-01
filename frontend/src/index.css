@@ -627,7 +627,7 @@ label.inline {
   font-weight: 500;
 }
 
-.week-days button:hover:not(:disabled) {
+.week-days button:hover:not(:disabled):not(.active) {
   background: var(--surface-2);
 }
 
@@ -635,6 +635,11 @@ label.inline {
   background: var(--accent);
   border-color: var(--accent);
   color: white;
+}
+
+.week-days button.active:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 .week-days button .sub {
